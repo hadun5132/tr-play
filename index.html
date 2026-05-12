@@ -55,7 +55,7 @@
               <p class="mt-3 text-sm leading-7 text-slate-500">
                 送出後系統會依序進行搜尋、agent 分析與行程整合。如果 API key 未設定或 provider 失敗，畫面會直接顯示錯誤，不再自動補假資料。
               </p>
-            </div>
+            </label>
             <div id="apiStatus" class="rounded-full bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-500">檢查 API 中</div>
           </div>
 
@@ -118,14 +118,40 @@
               </select>
             </label>
 
-            <label class="block md:col-span-2">
+            <div class="block md:col-span-2">
               <span class="mb-2 block text-sm font-semibold">旅遊風格</span>
               <input name="travelStyle" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="慢遊、親子、攝影、美食導向">
-            </label>
+            </div>
 
             <label class="block md:col-span-2">
               <span class="mb-2 block text-sm font-semibold">交通需求</span>
-              <textarea name="transportNeeds" rows="2" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="偏好大眾運輸、少走路、可接受計程車等"></textarea>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
+                  <input type="checkbox" name="transportNeedOptions" value="汽車" class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
+                  <span class="text-sm text-slate-700">汽車</span>
+                </label>
+                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
+                  <input type="checkbox" name="transportNeedOptions" value="機車" class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
+                  <span class="text-sm text-slate-700">機車</span>
+                </label>
+                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
+                  <input type="checkbox" name="transportNeedOptions" value="大眾運輸 + 步行" checked class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
+                  <span class="text-sm text-slate-700">大眾運輸 + 步行</span>
+                </label>
+                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
+                  <input type="checkbox" name="transportNeedOptions" value="計程車/叫車" class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
+                  <span class="text-sm text-slate-700">計程車/叫車</span>
+                </label>
+                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
+                  <input type="checkbox" name="transportNeedOptions" value="可接受長時間步行" class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
+                  <span class="text-sm text-slate-700">可接受長時間步行</span>
+                </label>
+                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
+                  <input type="checkbox" name="transportNeedOptions" value="希望少轉乘" class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
+                  <span class="text-sm text-slate-700">希望少轉乘</span>
+                </label>
+              </div>
+              <p class="mt-2 text-xs text-slate-500">可複選，例如同時選擇汽車與大眾運輸 + 步行。</p>
             </label>
 
             <label class="block md:col-span-2">
@@ -151,11 +177,22 @@
             <div class="grid gap-4 md:col-span-2 md:grid-cols-3">
               <label class="block">
                 <span class="mb-2 block text-sm font-semibold">語言</span>
-                <input name="language" value="zh-TW" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
+                <select name="language" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
+                  <option value="zh-TW" selected>zh-TW</option>
+                  <option value="en-US">en-US</option>
+                  <option value="ja-JP">ja-JP</option>
+                  <option value="ko-KR">ko-KR</option>
+                </select>
               </label>
               <label class="block">
                 <span class="mb-2 block text-sm font-semibold">幣別</span>
-                <input name="currency" value="TWD" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
+                <select name="currency" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
+                  <option value="TWD" selected>TWD</option>
+                  <option value="USD">USD</option>
+                  <option value="JPY">JPY</option>
+                  <option value="EUR">EUR</option>
+                  <option value="KRW">KRW</option>
+                </select>
               </label>
               <div class="flex items-end">
                 <button id="submitButton" type="submit" class="inline-flex w-full items-center justify-center rounded-full bg-ink px-6 py-3 text-sm font-semibold text-white transition hover:bg-slate-800">
@@ -351,12 +388,14 @@
 
       const formData = new FormData(form);
       const payload = Object.fromEntries(formData.entries());
+      payload.transportNeeds = getSelectedTransportNeeds(form);
       payload.tripDays = Number(tripDays);
       payload.budget = Number(payload.budget || 0);
       payload.adultCount = Number(payload.adultCount || 0);
       payload.childCount = Number(payload.childCount || 0);
       payload.travelDates = payload.startDate && payload.endDate ? `${payload.startDate} ~ ${payload.endDate}` : "";
       payload.companions = "";
+      delete payload.transportNeedOptions;
 
       state.payload = null;
       document.getElementById("resultsShell").classList.add("hidden");
@@ -451,7 +490,7 @@
             <article class="rounded-[24px] bg-[#f5f8fb] p-6">
               <p class="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">亮點</p>
               <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-700">
-                ${(plan.overview.highlights || []).map((item) => `<li class="rounded-2xl bg-white px-4 py-3">${escapeHtml(item)}</li>`).join("")}
+                ${(plan.overview.highlights || []).map((item) => renderHighlightItem(item)).join("")}
               </ul>
             </article>
           </section>
@@ -529,13 +568,18 @@
     }
 
     function placeCard(item, showNightlyCost) {
+      const lodgingBullets = showNightlyCost ? extractLodgingBullets(item.reasonSelected || item.reason || "") : [];
       return `
         <article class="rounded-[22px] border border-slate-100 bg-slate-50 p-5">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h4 class="text-lg font-bold">${escapeHtml(item.name || "")}</h4>
               <p class="mt-2 text-sm text-slate-500">${escapeHtml(item.address || item.area || "")}</p>
-              <p class="mt-3 text-sm leading-6 text-slate-600">${escapeHtml(item.reasonSelected || item.reason || "")}</p>
+              ${lodgingBullets.length ? `
+                <ul class="mt-3 space-y-2 text-sm leading-6 text-slate-600">
+                  ${lodgingBullets.map((bullet) => `<li class="rounded-2xl bg-white/80 px-4 py-3">${escapeHtml(bullet)}</li>`).join("")}
+                </ul>
+              ` : `<p class="mt-3 text-sm leading-6 text-slate-600">${escapeHtml(item.reasonSelected || item.reason || "")}</p>`}
             </div>
             <div class="rounded-2xl bg-white px-4 py-3 text-sm font-semibold">
               ${showNightlyCost ? `${money(item.nightlyCost || 0)} / 晚` : `評分 ${item.rating ?? "未提供"}`}
@@ -822,6 +866,68 @@
           <p class="mt-2 font-semibold text-slate-800">${escapeHtml(value || "")}</p>
         </div>
       `;
+    }
+
+    function getSelectedTransportNeeds(form) {
+      return Array.from(form.querySelectorAll('input[name="transportNeedOptions"]:checked'))
+        .map((input) => input.value.trim())
+        .filter(Boolean)
+        .join("、");
+    }
+
+    function renderHighlightItem(item) {
+      const bullets = extractLodgingBullets(item);
+      if (!bullets.length) {
+        return `<li class="rounded-2xl bg-white px-4 py-3">${escapeHtml(item)}</li>`;
+      }
+      return `
+        <li class="rounded-2xl bg-white px-4 py-3">
+          <ul class="space-y-2">
+            ${bullets.map((bullet) => `<li class="leading-6 text-slate-700">${escapeHtml(bullet)}</li>`).join("")}
+          </ul>
+        </li>
+      `;
+    }
+
+    function extractLodgingBullets(text) {
+      const normalized = String(text || "")
+        .replace(/^住宿核心[:：]?\s*/u, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!normalized || normalized.length < 18) return [];
+
+      const rawParts = normalized
+        .split(/[。！？\n]/u)
+        .map((part) => part.replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+      if (!rawParts.length) return [];
+
+      const groups = [
+        { label: "位置 / 交通", keywords: ["近", "市中心", "車站", "交通", "步行", "附近", "周邊", "商圈"] },
+        { label: "房型 / 設施", keywords: ["客房", "套房", "房間", "榻榻米", "被褥", "設施", "健身房", "酒吧", "早餐"] },
+        { label: "適合需求", keywords: ["親切", "友善", "舒適", "乾淨", "適合", "家庭", "親子", "服務"] },
+        { label: "周邊亮點", keywords: ["夜市", "文化路", "景點", "便利", "逛", "散步", "熱鬧"] }
+      ];
+
+      const used = new Set();
+      const bullets = [];
+
+      for (const group of groups) {
+        const matchIndex = rawParts.findIndex((part, index) =>
+          !used.has(index) && group.keywords.some((keyword) => part.includes(keyword))
+        );
+        if (matchIndex >= 0) {
+          bullets.push(`${group.label}：${rawParts[matchIndex]}`);
+          used.add(matchIndex);
+        }
+      }
+
+      rawParts.forEach((part, index) => {
+        if (bullets.length >= 4 || used.has(index)) return;
+        bullets.push(part);
+      });
+
+      return bullets.slice(0, 4);
     }
 
     function metricCard(label, value) {

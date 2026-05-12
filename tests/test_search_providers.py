@@ -1,11 +1,12 @@
-import os
-import unittest
+import os  # 暫時移除環境變數來測設定錯誤
+import unittest  # 內建測試框架
 
-from search_providers import ProviderFailure, ProviderRegistry, SerpApiWebSearchProvider
+from search_providers import ProviderFailure, ProviderRegistry, SerpApiWebSearchProvider  # 被測的 provider 元件
 
 
 class SearchProviderTests(unittest.TestCase):
     def test_missing_serpapi_key_raises_clear_error(self):
+        # Provider setup should fail with a specific configuration error, not a generic exception.
         original = os.environ.pop("SERPAPI_API_KEY", None)
         try:
             with self.assertRaises(ProviderFailure) as context:
@@ -31,4 +32,3 @@ class SearchProviderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
