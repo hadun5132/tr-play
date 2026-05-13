@@ -1,12 +1,13 @@
-"""Travel planner package with orchestration, itinerary building, and validation."""  # package 對外公開入口
+"""Travel planner package with orchestration, itinerary building, and validation."""
 
-from .plan_comparison import build_comparison_summary  # single / multi 結果比較
-from .planner_service import multi_agent_plan, single_agent_plan  # 兩種規劃主流程
-from .planning_models import PlanningFailure, SearchSession, build_request_profile  # 共用模型與錯誤
+from .plan_comparison import build_comparison_summary
+from .planner_service import multi_agent_plan, single_agent_plan
+from .planning_models import PlanningFailure, SearchSession, build_budget_plan, build_request_profile
 
 __all__ = [
     "PlanningFailure",
     "SearchSession",
+    "build_budget_plan",
     "build_request_profile",
     "build_comparison_summary",
     "single_agent_plan",

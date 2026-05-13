@@ -1,14 +1,15 @@
-from pathlib import Path  # 處理靜態檔案路徑
-from typing import Any, Dict  # 補上回傳型別提示
+from pathlib import Path
+from typing import Any, Dict
 
-from fastapi import FastAPI  # API 伺服器主體
-from fastapi.middleware.cors import CORSMiddleware  # 允許前端跨網域呼叫
-from fastapi.responses import FileResponse, JSONResponse  # 回首頁檔案與錯誤 JSON
-from pydantic import BaseModel, Field  # 請求/回應資料模型
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 
-from multi_planner import generate_multi_plan  # 多 agent 版本入口
-from single_planner import generate_single_plan  # 單 agent 版本入口
-from travel_planner import PlanningFailure, build_comparison_summary  # 共用錯誤與比較摘要
+from multi_planner import generate_multi_plan
+from search_providers import ProviderFailure, ProviderRegistry
+from single_planner import generate_single_plan
+from travel_planner import PlanningFailure, build_comparison_summary
 
 
 class TravelRequest(BaseModel):
@@ -34,7 +35,7 @@ class TravelRequest(BaseModel):
     pacePreference: str = "balanced"
 
 
-class PlanResponse(BaseModel):  # API 會同時回傳單 agent 與多 agent 的結果
+class PlanResponse(BaseModel):
     """Public response schema that exposes both planner variants."""
 
     singlePlan: Dict[str, Any]
@@ -43,28 +44,37 @@ class PlanResponse(BaseModel):  # API 會同時回傳單 agent 與多 agent 的�
     searchMeta: Dict[str, Any]
 
 
-app = FastAPI(title="Real Travel Planner API", version="3.0.0")  # 建立 FastAPI 應用
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])  # 讓前端可直接存取
+app = FastAPI(title="Real Travel Planner API", version="4.0.0")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-INDEX_FILE = Path(__file__).with_name("index.html")  # 首頁 HTML 與 app.py 放在同層
+INDEX_FILE = Path(__file__).with_name("index.html")
 
 
 @app.get("/")
 def read_index() -> FileResponse:
-    return FileResponse(INDEX_FILE)  # 直接回傳前端頁面
+    return FileResponse(INDEX_FILE)
 
 
 @app.get("/api/health")
 def health_check() -> dict:
-    return {"status": "ok", "mode": "real-search"}  # 提供前端/監控確認服務存活
+    return {"status": "ok", "mode": "real-search"}
 
 
 @app.post("/api/plan", response_model=PlanResponse)
 def generate_plan(payload: TravelRequest):
-    request_data = payload.model_dump() if hasattr(payload, "model_dump") else payload.dict()  # 轉成純 dict，避免 planner 綁死 FastAPI/Pydantic
+    request_data = payload.model_dump() if hasattr(payload, "model_dump") else payload.dict()
     try:
-        single_plan, single_meta = generate_single_plan(request_data)  # 先跑單 agent 規劃
-        multi_plan, multi_meta = generate_multi_plan(request_data)  # 再跑多 agent 規劃
+        registry = ProviderRegistry.from_env()
+        single_plan, single_meta = generate_single_plan(request_data, registry)
+        multi_plan, multi_meta = generate_multi_plan(request_data, registry)
+    except ProviderFailure as failure:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": {"code": failure.code, "message": failure.message},
+                "searchMeta": {},
+            },
+        )
     except PlanningFailure as failure:
         return JSONResponse(
             status_code=failure.status_code,
@@ -74,7 +84,7 @@ def generate_plan(payload: TravelRequest):
             },
         )
 
-    return {  # 一次把兩種規劃與比較資訊都回給前端
+    return {
         "singlePlan": single_plan,
         "multiPlan": multi_plan,
         "comparisonSummary": build_comparison_summary(single_plan, multi_plan),
@@ -83,24 +93,29 @@ def generate_plan(payload: TravelRequest):
 
 
 def merge_search_meta(single_meta: Dict[str, Any], multi_meta: Dict[str, Any]) -> Dict[str, Any]:
-    provider_status = dict(single_meta.get("providerStatus", {}))  # 先複製單 agent 的 provider 狀態
-    provider_status.update(multi_meta.get("providerStatus", {}))  # 再補上多 agent 的 provider 狀態
-
-    sources_used = []  # 去重後的資料來源清單
+    provider_status = dict(single_meta.get("providerStatus", {}))
+    provider_status.update(multi_meta.get("providerStatus", {}))
+    sources_used = []
     for source in list(single_meta.get("sourcesUsed", [])) + list(multi_meta.get("sourcesUsed", [])):
         if source not in sources_used:
             sources_used.append(source)
-
-    return {  # 前端只看一份 searchMeta，所以在這裡合併
-        "queriedAt": multi_meta.get("queriedAt") or single_meta.get("queriedAt"),  # 優先使用較後執行的時間
-        "sourcesUsed": sources_used,  # 合併去重後的來源
-        "providerStatus": provider_status,  # 各 provider 的成功/失敗狀態
-        "errors": list(single_meta.get("errors", [])) + list(multi_meta.get("errors", [])),  # 保留全部錯誤
-        "plans": {"single": single_meta, "multi": multi_meta},  # 保留各自原始 metadata 方便前端細看
+    return {
+        "queriedAt": multi_meta.get("queriedAt") or single_meta.get("queriedAt"),
+        "sourcesUsed": sources_used,
+        "providerStatus": provider_status,
+        "errors": list(single_meta.get("errors", [])) + list(multi_meta.get("errors", [])),
+        "plans": {"single": single_meta, "multi": multi_meta},
+        "traceFiles": {
+            "single": single_meta.get("traceFile", ""),
+            "multi": multi_meta.get("traceFile", ""),
+        },
+        "llmUsed": bool(single_meta.get("llmUsed") or multi_meta.get("llmUsed")),
+        "strategyPromptVersion": multi_meta.get("strategyPromptVersion") or single_meta.get("strategyPromptVersion"),
+        "fallbackTriggered": bool(single_meta.get("fallbackTriggered") or multi_meta.get("fallbackTriggered")),
     }
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)  # 本機直接啟動開發伺服器
+    uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)

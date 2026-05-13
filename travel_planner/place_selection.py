@@ -1,6 +1,6 @@
-from __future__ import annotations  # 允許前向型別提示
+from __future__ import annotations
 
-"""Search, deduplication, and ranking helpers for trip candidates."""  # 地點搜尋、去重、排序邏輯
+"""Search, deduplication, and ranking helpers for trip candidates."""
 
 from copy import deepcopy
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
@@ -8,11 +8,12 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from search_providers import ProviderFailure
 
 from .planning_models import (
+    BudgetPlan,
     Place,
     PlanningFailure,
     PlanningProfile,
     SearchSession,
-    approximate_distance_meters,
+    StrategyGuidance,
     build_place_fingerprint,
 )
 
@@ -22,13 +23,16 @@ def top_places(
     *,
     limit: int,
     required_terms: Optional[List[str]] = None,
+    exclude_terms: Optional[List[str]] = None,
 ) -> List[Place]:
-    # Blend rating and request-term matches so explicit user preferences can outrank raw scores.
     required_terms = required_terms or []
-    scored: List[Tuple[float, Place]] = []  # 暫存每個候選的分數
+    exclude_terms = [term.lower() for term in (exclude_terms or [])]
+    scored: List[Tuple[float, Place]] = []
     for place in places:
-        score = float(place.get("rating") or 0)  # 先以評分當基礎分
-        lower_name = str(place.get("name", "")).lower()  # 之後用來比對必去/必吃關鍵字
+        lower_name = str(place.get("name", "")).lower()
+        if any(term and term in lower_name for term in exclude_terms):
+            continue
+        score = float(place.get("rating") or 0)
         if place.get("reviewSummary"):
             score += 0.4
         for term in required_terms:
@@ -40,8 +44,8 @@ def top_places(
 
 
 def enrich_reason(place: Place, extra_reason: str) -> Place:
-    updated = deepcopy(place)  # 不直接改原物件，避免副作用
-    reasons = [updated.get("reasonSelected") or updated.get("reviewSummary") or ""]  # 先保留原本理由
+    updated = deepcopy(place)
+    reasons = [updated.get("reasonSelected") or updated.get("reviewSummary") or ""]
     if extra_reason:
         reasons.append(extra_reason)
     updated["reasonSelected"] = " ".join(part for part in reasons if part)
@@ -49,7 +53,6 @@ def enrich_reason(place: Place, extra_reason: str) -> Place:
 
 
 def build_web_summary(query: str, session: SearchSession) -> str:
-    # Web summaries add human-readable evidence without blocking the whole plan on one failure.
     try:
         results = session.registry.web.search(query, max_results=3)
         session.record_success("serpapi", {"lastQuery": query, "resultCount": len(results)})
@@ -60,15 +63,18 @@ def build_web_summary(query: str, session: SearchSession) -> str:
     return " ".join(snippets[:2]).strip()
 
 
-def scoped_queries(destination: str, raw_terms: List[str], fallback: str) -> List[str]:
-    queries = [f"{destination} {term}".strip() for term in raw_terms]  # 把城市名加到每個使用者關鍵字前面
+def scoped_queries(destination: str, raw_terms: List[str], fallback: str, strategy_terms: Optional[List[str]] = None) -> List[str]:
+    queries = [f"{destination} {term}".strip() for term in raw_terms]
+    for term in strategy_terms or []:
+        query = f"{destination} {term}".strip()
+        if query not in queries:
+            queries.append(query)
     if fallback not in queries:
         queries.append(fallback)
     return queries
 
 
 def dedupe_places(places: Sequence[Place]) -> List[Place]:
-    # Deduplicate by provider id first, then by normalized name/location as a fallback.
     deduped_by_id: Dict[str, Place] = {}
     deduped_by_fingerprint: Dict[tuple, Place] = {}
     for place in places:
@@ -81,7 +87,7 @@ def dedupe_places(places: Sequence[Place]) -> List[Place]:
         if key not in deduped_by_fingerprint:
             deduped_by_fingerprint[key] = deepcopy(place)
     return list(deduped_by_id.values()) + [
-        value for key, value in deduped_by_fingerprint.items() if value.get("placeId") not in deduped_by_id
+        value for value in deduped_by_fingerprint.values() if value.get("placeId") not in deduped_by_id
     ]
 
 
@@ -93,8 +99,8 @@ def search_places_for_queries(
     place_type: str,
     language: str,
 ) -> List[Place]:
-    # Search multiple query variants, then collapse them into one candidate pool.
-    collected: List[Place] = []  # 收集每一組 query 找到的所有地點
+    collected: List[Place] = []
+    last_no_result: ProviderFailure | None = None
     for query in queries:
         try:
             results = session.registry.maps.search_places(query=query, max_results=max_results, language=language)
@@ -103,47 +109,89 @@ def search_places_for_queries(
                 {"lastQuery": query, "resultCount": len(results), "placeType": place_type},
             )
         except ProviderFailure as failure:
+            if failure.code == "no_results":
+                session.record_error(failure)
+                last_no_result = failure
+                continue
             session.fail(failure)
-        collected.extend(results)  # 多組 query 的結果先合併
-    deduped = dedupe_places(collected)  # 再去除重複地點
+        collected.extend(results)
+    deduped = dedupe_places(collected)
     if not deduped:
+        if last_no_result is not None:
+            raise PlanningFailure(
+                "no_results",
+                last_no_result.message,
+                search_meta=session.to_meta(),
+                status_code=422,
+            )
         raise PlanningFailure(
             "no_results",
-            f"找不到符合條件的{place_type}候選。",
+            f"No {place_type} candidates were found.",
             search_meta=session.to_meta(),
             status_code=422,
         )
     return deduped
 
 
-def choose_multi_lodging(lodging_candidates: List[Place], attraction_candidates: List[Place]) -> List[Place]:
-    # Prefer hotels that stay close to the early attraction anchors instead of pure rating order.
+def choose_multi_lodging(
+    lodging_candidates: List[Place],
+    attraction_candidates: List[Place],
+    budget_plan: Optional[BudgetPlan] = None,
+    lodging_area_hint: str = "",
+    route_time_lookup: Optional[Dict[tuple, int]] = None,
+) -> List[Place]:
     anchor_targets = attraction_candidates[: min(3, len(attraction_candidates))]
-    ranked: List[Tuple[float, Place]] = []  # 分數越低代表越適合當基地
+    ranked: List[Tuple[float, Place]] = []
     for place in lodging_candidates:
         if not anchor_targets:
             ranked.append((0.0, place))
             continue
-        avg_distance = sum(
-            approximate_distance_meters(place["location"], target["location"]) for target in anchor_targets
-        ) / len(anchor_targets)
-        score = avg_distance - float(place.get("rating") or 0) * 120
+        route_minutes = [
+            int(route_time_lookup.get((place.get("placeId"), target.get("placeId")), 9999))
+            for target in anchor_targets
+        ] if route_time_lookup else [9999 for _ in anchor_targets]
+        avg_route_minutes = sum(route_minutes) / len(route_minutes)
+        budget_penalty = 0.0
+        nightly_cost = float(place.get("estimatedNightlyCost") or 0)
+        if budget_plan and budget_plan.lodging_budget:
+            nightly_cap = budget_plan.lodging_budget / max(len(anchor_targets), 1)
+            budget_penalty = max(nightly_cost - nightly_cap, 0) * 0.2
+        hint_bonus = -300 if lodging_area_hint and lodging_area_hint.lower() in str(place.get("address", "")).lower() else 0
+        score = avg_route_minutes * 30 + budget_penalty + hint_bonus - float(place.get("rating") or 0) * 120
         ranked.append((score, place))
     ranked.sort(key=lambda item: item[0])
     return [deepcopy(place) for _, place in ranked[:3]]
 
 
-def choose_multi_attractions(profile: PlanningProfile, lodging: Place, attraction_candidates: List[Place]) -> List[Place]:
-    # Balance must-visit intent, lodging distance, and rating when selecting the attraction chain.
-    ranked: List[Tuple[float, Place]] = []  # 綜合距離、評分、必去條件來打分
+def choose_multi_attractions(
+    profile: PlanningProfile,
+    lodging: Place,
+    attraction_candidates: List[Place],
+    travel_time_lookup: Optional[Dict[tuple, int]] = None,
+    budget_plan: Optional[BudgetPlan] = None,
+) -> List[Place]:
+    ranked: List[Tuple[float, Place]] = []
+    attraction_budget_cap = 0
+    if budget_plan:
+        attraction_budget_cap = budget_plan.attraction_budget // max(profile.trip_days * 2, 1)
     for index, place in enumerate(attraction_candidates):
         must_bonus = 1500 if any(term.lower() in place["name"].lower() for term in profile.must_visit) else 0
-        distance_score = approximate_distance_meters(lodging["location"], place["location"])
-        score = distance_score - must_bonus - float(place.get("rating") or 0) * 80 + index * 10
+        travel_minutes = int(travel_time_lookup.get((lodging.get("placeId"), place.get("placeId")), 9999)) if travel_time_lookup else 9999
+        budget_penalty = 0
+        estimated_cost = int(place.get("estimatedCost") or 250)
+        if attraction_budget_cap:
+            budget_penalty = max(estimated_cost - attraction_budget_cap, 0) * 4
+        score = (
+            travel_minutes * 40
+            + budget_penalty
+            - must_bonus
+            - float(place.get("rating") or 0) * 80
+            + index * 10
+        )
         ranked.append((score, place))
     ranked.sort(key=lambda item: item[0])
-    chosen: List[Place] = []  # 最終保留的景點鏈
-    used_ids = set()  # 避免重複選到相同 placeId
+    chosen: List[Place] = []
+    used_ids = set()
     for _, place in ranked:
         place_id = place.get("placeId")
         if place_id in used_ids:
@@ -155,17 +203,29 @@ def choose_multi_attractions(profile: PlanningProfile, lodging: Place, attractio
     return chosen
 
 
-def choose_multi_foods(attraction_chain: List[Place], food_candidates: List[Place], trip_days: int) -> List[Place]:
-    # Spread meal choices across categories so the final plan is not too repetitive.
-    anchor_locations = [place["location"] for place in attraction_chain[: min(3, len(attraction_chain))]]
-    ranked: List[Tuple[float, Place]] = []  # 綜合距離、評分與多樣性需求來打分
+def choose_multi_foods(
+    attraction_chain: List[Place],
+    food_candidates: List[Place],
+    trip_days: int,
+    budget_plan: Optional[BudgetPlan] = None,
+    travel_time_lookup: Optional[Dict[tuple, int]] = None,
+) -> List[Place]:
+    anchor_places = attraction_chain[: min(3, len(attraction_chain))]
+    per_meal_cap = 0
+    if budget_plan:
+        per_meal_cap = budget_plan.food_budget // max(trip_days, 1)
+    ranked: List[Tuple[float, Place]] = []
     for index, place in enumerate(food_candidates):
-        avg_distance = 0.0
-        if anchor_locations:
-            avg_distance = sum(
-                approximate_distance_meters(place["location"], anchor) for anchor in anchor_locations
-            ) / len(anchor_locations)
-        score = avg_distance - float(place.get("rating") or 0) * 70 + index * 15
+        avg_route_minutes = 9999.0
+        if anchor_places:
+            values = [
+                int(travel_time_lookup.get((anchor.get("placeId"), place.get("placeId")), 9999))
+                for anchor in anchor_places
+            ] if travel_time_lookup else [9999 for _ in anchor_places]
+            avg_route_minutes = sum(values) / len(values)
+        cost = int(place.get("estimatedCost") or 450)
+        budget_penalty = max(cost - per_meal_cap, 0) * 5 if per_meal_cap else 0
+        score = avg_route_minutes * 25 + budget_penalty - float(place.get("rating") or 0) * 70 + index * 15
         ranked.append((score, place))
     ranked.sort(key=lambda item: item[0])
     chosen: List[Place] = []
@@ -179,3 +239,26 @@ def choose_multi_foods(attraction_chain: List[Place], food_candidates: List[Plac
         if len(chosen) >= max(trip_days + 1, 4):
             break
     return chosen
+
+
+def build_default_strategy(profile: PlanningProfile) -> StrategyGuidance:
+    return StrategyGuidance(
+        search_topics=[
+            f"{profile.destination} transit-friendly neighborhoods",
+            f"{profile.destination} highlights matching {profile.travel_style or 'balanced travel'}",
+            f"{profile.destination} food picks within budget",
+        ],
+        exclude_terms=["luxury"] if profile.budget and profile.budget < 12000 else [],
+        transport_strategy=profile.transport_needs or "Prefer public transit unless routes are too long.",
+        lodging_area_hint=profile.destination,
+        budget_focus="Reserve budget for intercity transport and lodging before daily activities.",
+        search_keywords={
+            "lodging": [f"hotels in {profile.destination} near transit"],
+            "attractions": profile.must_visit or [f"top attractions in {profile.destination}"],
+            "food": profile.must_eat or [f"best restaurants in {profile.destination}"],
+            "transport": [f"{profile.origin} to {profile.destination} train", f"{profile.destination} transit pass"],
+        },
+        reasoning="Fallback strategy based on the destination, explicit preferences, and budget-aware defaults.",
+        used_llm=False,
+        fallback_triggered=True,
+    )

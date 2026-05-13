@@ -1,21 +1,31 @@
-import unittest  # 內建測試框架
-from unittest.mock import patch  # 把真正 planner 換成假資料
+import unittest
+from unittest.mock import patch
 
-from fastapi.testclient import TestClient  # 模擬呼叫 FastAPI API
+from fastapi.testclient import TestClient
 
-from app import app  # 被測的 FastAPI 應用
+from app import app
 
 
 class AppIntegrationTests(unittest.TestCase):
-    def test_plan_endpoint_keeps_response_shape(self):
-        # Mock both planners so this test only checks API contract stability.
+    def test_plan_endpoint_keeps_response_shape_with_new_fields(self):
         mock_plan = {
             "overview": {"budget": 1000},
-            "days": [{"dateLabel": "Day 1", "focus": "A", "items": []}],
+            "intercityTransport": {"recommendedMode": "Transit", "estimatedRoundTripCost": 900},
+            "budgetPlan": {"dailyFlexibleBudget": 250},
+            "days": [{"dateLabel": "Day 1", "focus": "A", "items": [], "categorySpend": {}}],
             "transportComparison": [],
             "sourceEvidence": {"lodging": [], "attractions": [], "food": []},
+            "agentReports": [],
         }
-        mock_meta = {"queriedAt": "2026-01-01T00:00:00Z", "sourcesUsed": [], "providerStatus": {}, "errors": []}
+        mock_meta = {
+            "queriedAt": "2026-01-01T00:00:00Z",
+            "sourcesUsed": [],
+            "providerStatus": {},
+            "errors": [],
+            "llmUsed": False,
+            "strategyPromptVersion": "strategy-v1",
+            "fallbackTriggered": True,
+        }
         client = TestClient(app)
 
         with patch("app.generate_single_plan", return_value=(mock_plan, mock_meta)), patch(
@@ -32,6 +42,9 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertIn("multiPlan", payload)
         self.assertIn("comparisonSummary", payload)
         self.assertIn("searchMeta", payload)
+        self.assertIn("intercityTransport", payload["singlePlan"])
+        self.assertIn("budgetPlan", payload["singlePlan"])
+        self.assertIn("llmUsed", payload["searchMeta"])
 
 
 if __name__ == "__main__":

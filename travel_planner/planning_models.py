@@ -1,18 +1,22 @@
-from __future__ import annotations  # 允許前向型別提示
+from __future__ import annotations
 
-"""Shared models and utility helpers for the trip planner."""  # planner 共用資料模型與工具函式
+"""Shared models and utility helpers for the trip planner."""
 
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
+import json
 from math import asin, cos, radians, sin, sqrt
+import os
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote_plus
+from uuid import uuid4
 
 from search_providers import ProviderFailure, ProviderRegistry
 
 
-Place = Dict[str, Any]  # 代表單一地點的通用資料結構
+Place = Dict[str, Any]
 
 
 class PlanningFailure(Exception):
@@ -27,10 +31,10 @@ class PlanningFailure(Exception):
         status_code: int = 503,
     ) -> None:
         super().__init__(message)
-        self.code = code  # 前端可辨識的錯誤代碼
-        self.message = message  # 前端可顯示的錯誤訊息
-        self.search_meta = search_meta or {}  # 出錯前已累積的搜尋 metadata
-        self.status_code = status_code  # API 要回傳的 HTTP 狀態碼
+        self.code = code
+        self.message = message
+        self.search_meta = search_meta or {}
+        self.status_code = status_code
 
 
 @dataclass(frozen=True)
@@ -103,12 +107,76 @@ class ValidationIssue:
         }
 
 
+@dataclass(frozen=True)
+class BudgetPlan:
+    total_budget: int
+    intercity_transport_budget: int
+    lodging_budget: int
+    local_transport_budget: int
+    food_budget: int
+    attraction_budget: int
+    reserve_buffer: int
+    daily_flexible_budget: int
+    remaining_budget: int
+    estimated: bool = True
+
+    def to_payload(self) -> dict:
+        return {
+            "totalBudget": self.total_budget,
+            "intercityTransportBudget": self.intercity_transport_budget,
+            "lodgingBudget": self.lodging_budget,
+            "localTransportBudget": self.local_transport_budget,
+            "foodBudget": self.food_budget,
+            "attractionBudget": self.attraction_budget,
+            "reserveBuffer": self.reserve_buffer,
+            "dailyFlexibleBudget": self.daily_flexible_budget,
+            "remainingBudget": self.remaining_budget,
+            "estimated": self.estimated,
+        }
+
+
+@dataclass(frozen=True)
+class StrategyGuidance:
+    search_topics: List[str]
+    exclude_terms: List[str]
+    transport_strategy: str
+    lodging_area_hint: str
+    budget_focus: str
+    search_keywords: Dict[str, List[str]]
+    reasoning: str
+    used_llm: bool = False
+    fallback_triggered: bool = False
+    prompt_version: str = "strategy-v1"
+
+    def to_payload(self) -> dict:
+        return {
+            "searchTopics": list(self.search_topics),
+            "excludeTerms": list(self.exclude_terms),
+            "transportStrategy": self.transport_strategy,
+            "lodgingAreaHint": self.lodging_area_hint,
+            "budgetFocus": self.budget_focus,
+            "searchKeywords": deepcopy(self.search_keywords),
+            "reasoning": self.reasoning,
+            "usedLlm": self.used_llm,
+            "fallbackTriggered": self.fallback_triggered,
+            "promptVersion": self.prompt_version,
+        }
+
+
 @dataclass
 class DayPlanCandidate:
     date_label: str
     focus: str
     day_budget: int
     items: List[dict]
+    available_start_time: str
+    available_end_time: str
+    planned_end_time: str
+    total_travel_minutes: int
+    total_stay_minutes: int
+    planned_spend: int
+    category_spend: Dict[str, int]
+    remaining_budget_after_day: int
     issues: List[ValidationIssue] = field(default_factory=list)
 
     def to_payload(self) -> dict:
@@ -116,6 +184,14 @@ class DayPlanCandidate:
             "dateLabel": self.date_label,
             "focus": self.focus,
             "dayBudget": self.day_budget,
+            "availableStartTime": self.available_start_time,
+            "availableEndTime": self.available_end_time,
+            "plannedEndTime": self.planned_end_time,
+            "totalTravelMinutes": self.total_travel_minutes,
+            "totalStayMinutes": self.total_stay_minutes,
+            "plannedSpend": self.planned_spend,
+            "categorySpend": deepcopy(self.category_spend),
+            "remainingBudgetAfterDay": self.remaining_budget_after_day,
             "items": deepcopy(self.items),
             "validationIssues": [issue.to_payload() for issue in self.issues],
         }
@@ -123,21 +199,70 @@ class DayPlanCandidate:
 
 @dataclass
 class SearchSession:
-    label: str  # 這次規劃是 single 還是 multi
-    registry: ProviderRegistry  # 這次規劃可使用的 provider 集合
+    label: str
+    registry: ProviderRegistry
 
     def __post_init__(self) -> None:
-        # SearchSession accumulates observability metadata alongside the planning run.
-        self.queried_at = datetime.now(timezone.utc).isoformat()  # 記錄搜尋開始時間
-        self.sources_used: List[str] = []  # 成功用到的資料來源
-        self.provider_status: Dict[str, dict] = {}  # 各 provider 的最新狀態
-        self.errors: List[dict] = []  # 所有累積錯誤
-        self.route_cache: Dict[Tuple[float, float, float, float, str], dict] = {}  # 路線結果快取
+        self.queried_at = datetime.now(timezone.utc).isoformat()
+        self.trace_schema_version = "2"
+        self.run_id = uuid4().hex[:8]
+        self.sources_used: List[str] = []
+        self.provider_status: Dict[str, dict] = {}
+        self.provider_trace_stats: Dict[str, dict] = {}
+        self.errors: List[dict] = []
+        self.route_cache: Dict[Tuple[float, float, float, float, str], dict] = {}
+        self.notes: Dict[str, Any] = {}
+        self.strategy: Optional[StrategyGuidance] = None
+        self.finished = False
+        self.trace_file = self._build_trace_file()
+        self._write_trace(
+            "session_started",
+            {
+                "label": self.label,
+                "queriedAt": self.queried_at,
+            },
+        )
+
+    def _build_trace_file(self) -> str:
+        configured_dir = os.environ.get("TRAVEL_PLANNER_TRACE_DIR", "").strip()
+        base_dir = Path(configured_dir) if configured_dir else Path(__file__).resolve().parent.parent / "test_runs"
+        base_dir.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+        return str((base_dir / f"{timestamp}_{self.label}_{self.run_id}.jsonl").resolve())
+
+    def _write_trace(self, step: str, details: Optional[dict] = None) -> None:
+        event = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "traceSchemaVersion": self.trace_schema_version,
+            "runId": self.run_id,
+            "label": self.label,
+            "step": step,
+            "details": deepcopy(details or {}),
+        }
+        with Path(self.trace_file).open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+    def step(self, step: str, **details: Any) -> None:
+        self._write_trace(step, details)
+
+    def finish(self, status: str, **details: Any) -> None:
+        if self.finished:
+            return
+        self.finished = True
+        self._flush_provider_trace_summary()
+        self._write_trace(
+            "session_finished",
+            {
+                "status": status,
+                **details,
+            },
+        )
 
     def record_success(self, provider: str, details: Optional[dict] = None) -> None:
-        self.provider_status[provider] = {"status": "ok", "details": details or {}}  # 記錄 provider 成功
+        self.provider_status[provider] = {"status": "ok", "details": details or {}}
         if provider not in self.sources_used:
             self.sources_used.append(provider)
+        self._record_provider_trace(provider, "provider_success", details or {})
 
     def record_error(self, failure: ProviderFailure) -> None:
         self.provider_status[failure.provider] = {
@@ -151,6 +276,15 @@ class SearchSession:
                 "message": failure.message,
             }
         )
+        self._record_provider_trace(
+            failure.provider,
+            "provider_error",
+            {
+                "provider": failure.provider,
+                "code": failure.code,
+                "message": failure.message,
+            },
+        )
 
     def record_validation(self, issues: List[ValidationIssue]) -> None:
         if not issues:
@@ -161,9 +295,41 @@ class SearchSession:
         }
         if "validator" not in self.sources_used:
             self.sources_used.append("validator")
+        self._write_trace(
+            "validation_recorded",
+            {
+                "issueCount": len(issues),
+                "issues": [issue.to_payload() for issue in issues[:10]],
+            },
+        )
+
+    def record_strategy(self, strategy: StrategyGuidance) -> None:
+        self.strategy = strategy
+        self.provider_status["strategy_agent"] = {
+            "status": "ok" if strategy.used_llm or not strategy.fallback_triggered else "fallback",
+            "details": strategy.to_payload(),
+        }
+        if strategy.used_llm:
+            if "openai_strategy" not in self.sources_used:
+                self.sources_used.append("openai_strategy")
+        elif "strategy_agent" not in self.sources_used:
+            self.sources_used.append("strategy_agent")
+        self._write_trace(
+            "strategy_recorded",
+            {
+                "usedLlm": strategy.used_llm,
+                "fallbackTriggered": strategy.fallback_triggered,
+                "promptVersion": strategy.prompt_version,
+            },
+        )
+
+    def note(self, key: str, value: Any) -> None:
+        self.notes[key] = deepcopy(value)
+        self._write_trace("note_recorded", {"key": key, "value": value})
 
     def fail(self, failure: ProviderFailure) -> None:
-        self.record_error(failure)  # 先把 provider 錯誤寫進 metadata
+        self.record_error(failure)
+        self.finish("failed", provider=failure.provider, code=failure.code)
         raise PlanningFailure(
             failure.code,
             failure.message,
@@ -178,37 +344,65 @@ class SearchSession:
             "sourcesUsed": list(self.sources_used),
             "providerStatus": deepcopy(self.provider_status),
             "errors": deepcopy(self.errors),
+            "llmUsed": bool(self.strategy and self.strategy.used_llm),
+            "strategyPromptVersion": self.strategy.prompt_version if self.strategy else "",
+            "fallbackTriggered": bool(self.strategy and self.strategy.fallback_triggered),
+            "notes": deepcopy(self.notes),
+            "traceFile": self.trace_file,
+            "runId": self.run_id,
         }
+
+    def _record_provider_trace(self, provider: str, step: str, payload: dict) -> None:
+        stats = self.provider_trace_stats.setdefault(provider, {"provider": provider, "success": 0, "error": 0, "samples": []})
+        if step == "provider_success":
+            stats["success"] += 1
+        else:
+            stats["error"] += 1
+        if provider == "google_routes":
+            if len(stats["samples"]) < 4:
+                stats["samples"].append({"step": step, "details": deepcopy(payload)})
+            return
+        self._write_trace(step, {"provider": provider, **deepcopy(payload)} if "provider" not in payload else payload)
+
+    def _flush_provider_trace_summary(self) -> None:
+        if not self.provider_trace_stats:
+            return
+        summary = {}
+        for provider, stats in self.provider_trace_stats.items():
+            summary[provider] = {
+                "success": stats["success"],
+                "error": stats["error"],
+                "samples": deepcopy(stats["samples"]),
+            }
+        self._write_trace("provider_summary", summary)
 
 
 def split_values(raw_value: str) -> List[str]:
-    # Accept multiple separators because the frontend sends free-form text fields.
     if not raw_value:
         return []
     normalized = raw_value
-    for separator in [",", ";", "\n", "/", "、"]:
+    for separator in [",", "，", ";", "；", "\n", "/", "／", "|", "｜", "、"]:
         normalized = normalized.replace(separator, "|")
     return [part.strip() for part in normalized.split("|") if part.strip()]
 
 
 def summarize_companions(request_data: Dict[str, Any]) -> str:
-    if request_data.get("companions"):  # 若前端直接給 companions 字串就優先採用
+    if request_data.get("companions"):
         return str(request_data["companions"])
     adults = int(request_data.get("adultCount", 0) or 0)
     children = int(request_data.get("childCount", 0) or 0)
     note = str(request_data.get("companionNote", "") or "").strip()
-    parts: List[str] = []  # 否則用成人/小孩/備註組出描述
+    parts: List[str] = []
     if adults:
-        parts.append(f"{adults} 位成人")
+        parts.append(f"{adults} adults")
     if children:
-        parts.append(f"{children} 位孩童")
+        parts.append(f"{children} children")
     if note:
         parts.append(note)
-    return "、".join(parts) if parts else "未提供旅伴資訊"
+    return ", ".join(parts) if parts else "unspecified group"
 
 
 def build_request_profile(request_data: Dict[str, Any]) -> PlanningProfile:
-    # Convert raw API input into an immutable profile shared by both planner variants.
     return PlanningProfile(
         origin=str(request_data["origin"]).strip(),
         destination=str(request_data["destination"]).strip(),
@@ -229,13 +423,14 @@ def build_request_profile(request_data: Dict[str, Any]) -> PlanningProfile:
 
 
 def maps_search_url(query: str) -> str:
-    return f"https://www.google.com/maps/search/?api=1&query={quote_plus(query)}"  # 組出可直接打開的 Google Maps 搜尋連結
+    return f"https://www.google.com/maps/search/?api=1&query={quote_plus(query)}"
 
 
 def build_day_label(index: int, travel_dates: str) -> str:
     if not travel_dates:
         return f"Day {index + 1}"
-    start_token = travel_dates.split("~")[0].strip()  # 只用起始日期推估 Day N 的日期
+    normalized = travel_dates.replace("～", "~")
+    start_token = normalized.split("~")[0].strip()
     try:
         start_date = datetime.fromisoformat(start_token)
         return f"Day {index + 1} | {(start_date + timedelta(days=index)).strftime('%Y-%m-%d')}"
@@ -243,8 +438,7 @@ def build_day_label(index: int, travel_dates: str) -> str:
         return f"Day {index + 1} | {travel_dates}"
 
 
-def approximate_distance_meters(left: Place, right: Place) -> float:
-    # Use haversine distance as a cheap proxy before asking the routes API for exact travel time.
+def approximate_distance_meters(left: dict, right: dict) -> float:
     lat1 = left.get("latitude")
     lon1 = left.get("longitude")
     lat2 = right.get("latitude")
@@ -259,7 +453,6 @@ def approximate_distance_meters(left: Place, right: Place) -> float:
 
 
 def build_place_fingerprint(place: Place) -> PlaceFingerprint:
-    # Fingerprints let us merge near-identical places returned by slightly different queries.
     location = place.get("location", {})
     normalized_name = "".join(ch.lower() for ch in str(place.get("name", "")) if ch.isalnum())
     latitude = location.get("latitude")
@@ -268,4 +461,65 @@ def build_place_fingerprint(place: Place) -> PlaceFingerprint:
         normalized_name=normalized_name,
         rounded_latitude=round(latitude, 3) if latitude is not None else None,
         rounded_longitude=round(longitude, 3) if longitude is not None else None,
+    )
+
+
+def parse_clock(value: str) -> time:
+    return datetime.strptime(value, "%H:%M").time()
+
+
+def combine_date_and_clock(day_date: Optional[datetime], value: str) -> datetime:
+    base_date = day_date or datetime(2026, 1, 1)
+    parsed = parse_clock(value)
+    return datetime.combine(base_date.date(), parsed)
+
+
+def format_clock(value: datetime) -> str:
+    return value.strftime("%H:%M")
+
+
+def compute_place_cost(place: Place, segment_type: str) -> int:
+    if segment_type == "lodging":
+        return int(place.get("estimatedNightlyCost") or 0)
+    if segment_type == "food":
+        return int(place.get("estimatedCost") or 450)
+    return int(place.get("estimatedCost") or 250)
+
+
+def build_budget_plan(profile: PlanningProfile, intercity_transport: dict, lodging_choice: Place) -> BudgetPlan:
+    total_budget = max(int(profile.budget or 0), 0)
+    intercity_budget = int(intercity_transport.get("estimatedRoundTripCost") or 0)
+    nightly_cost = int(lodging_choice.get("estimatedNightlyCost") or 0)
+    lodging_budget = nightly_cost * max(profile.trip_days - 1, 1)
+
+    remainder_after_fixed = max(total_budget - intercity_budget - lodging_budget, 0)
+    reserve_buffer = min(max(int(total_budget * 0.1), 500), remainder_after_fixed)
+    flexible_pool = max(remainder_after_fixed - reserve_buffer, 0)
+
+    local_transport_budget = int(flexible_pool * 0.2)
+    food_budget = int(flexible_pool * 0.45)
+    attraction_budget = max(flexible_pool - local_transport_budget - food_budget, 0)
+    daily_flexible_budget = flexible_pool // max(profile.trip_days, 1)
+    remaining_budget = max(
+        total_budget
+        - intercity_budget
+        - lodging_budget
+        - reserve_buffer
+        - local_transport_budget
+        - food_budget
+        - attraction_budget,
+        0,
+    )
+
+    return BudgetPlan(
+        total_budget=total_budget,
+        intercity_transport_budget=intercity_budget,
+        lodging_budget=lodging_budget,
+        local_transport_budget=local_transport_budget,
+        food_budget=food_budget,
+        attraction_budget=attraction_budget,
+        reserve_buffer=reserve_buffer,
+        daily_flexible_budget=daily_flexible_budget,
+        remaining_budget=remaining_budget,
+        estimated=True,
     )
