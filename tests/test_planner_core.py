@@ -167,6 +167,14 @@ class PlannerCoreTests(unittest.TestCase):
         self.assertIn("recommendedMode", transport)
         self.assertNotIn("estimatedRoundTripCost", transport)
 
+    def test_run_intercity_transport_agent_falls_back_to_flight_placeholder_when_routes_fail(self):
+        session = SearchSession("multi", DummyFallbackRegistry())
+        profile = build_request_profile({"origin": "Taipei", "destination": "Tokyo", "tripDays": 3})
+        transport = run_intercity_transport_agent(profile, session)
+        self.assertEqual(transport["recommendedMode"], "flight_provider_required")
+        self.assertTrue(transport["unresolved"])
+        self.assertIn("arrivalAnchor", transport)
+
     def test_strategy_agent_uses_llm_when_available(self):
         session = SearchSession("multi", DummyRegistry(llm=DummyLLM()))
         profile = build_request_profile({"origin": "Taipei", "destination": "Kyoto", "tripDays": 3})

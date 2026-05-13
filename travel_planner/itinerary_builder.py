@@ -82,7 +82,12 @@ def resolve_route(session: SearchSession, origin: dict, destination: dict, reque
                 continue
             session.fail(failure)
     if last_no_result is not None:
-        session.fail(last_no_result)
+        raise PlanningFailure(
+            last_no_result.code,
+            last_no_result.message,
+            search_meta=session.to_meta(),
+            status_code=422,
+        )
     raise PlanningFailure("provider_error", "無法取得路線資料。", search_meta=session.to_meta(), status_code=503)
 
 
