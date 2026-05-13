@@ -8,7 +8,6 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from search_providers import ProviderFailure
 
 from .planning_models import (
-    BudgetPlan,
     Place,
     PlanningFailure,
     PlanningProfile,
@@ -126,7 +125,7 @@ def search_places_for_queries(
             )
         raise PlanningFailure(
             "no_results",
-            f"No {place_type} candidates were found.",
+            f"找不到合適的{place_type}候選資料。",
             search_meta=session.to_meta(),
             status_code=422,
         )
@@ -136,7 +135,6 @@ def search_places_for_queries(
 def choose_multi_lodging(
     lodging_candidates: List[Place],
     attraction_candidates: List[Place],
-    budget_plan: Optional[BudgetPlan] = None,
     lodging_area_hint: str = "",
     route_time_lookup: Optional[Dict[tuple, int]] = None,
 ) -> List[Place]:
@@ -151,13 +149,8 @@ def choose_multi_lodging(
             for target in anchor_targets
         ] if route_time_lookup else [9999 for _ in anchor_targets]
         avg_route_minutes = sum(route_minutes) / len(route_minutes)
-        budget_penalty = 0.0
-        nightly_cost = float(place.get("estimatedNightlyCost") or 0)
-        if budget_plan and budget_plan.lodging_budget:
-            nightly_cap = budget_plan.lodging_budget / max(len(anchor_targets), 1)
-            budget_penalty = max(nightly_cost - nightly_cap, 0) * 0.2
         hint_bonus = -300 if lodging_area_hint and lodging_area_hint.lower() in str(place.get("address", "")).lower() else 0
-        score = avg_route_minutes * 30 + budget_penalty + hint_bonus - float(place.get("rating") or 0) * 120
+        score = avg_route_minutes * 30 + hint_bonus - float(place.get("rating") or 0) * 120
         ranked.append((score, place))
     ranked.sort(key=lambda item: item[0])
     return [deepcopy(place) for _, place in ranked[:3]]
@@ -168,22 +161,13 @@ def choose_multi_attractions(
     lodging: Place,
     attraction_candidates: List[Place],
     travel_time_lookup: Optional[Dict[tuple, int]] = None,
-    budget_plan: Optional[BudgetPlan] = None,
 ) -> List[Place]:
     ranked: List[Tuple[float, Place]] = []
-    attraction_budget_cap = 0
-    if budget_plan:
-        attraction_budget_cap = budget_plan.attraction_budget // max(profile.trip_days * 2, 1)
     for index, place in enumerate(attraction_candidates):
         must_bonus = 1500 if any(term.lower() in place["name"].lower() for term in profile.must_visit) else 0
         travel_minutes = int(travel_time_lookup.get((lodging.get("placeId"), place.get("placeId")), 9999)) if travel_time_lookup else 9999
-        budget_penalty = 0
-        estimated_cost = int(place.get("estimatedCost") or 250)
-        if attraction_budget_cap:
-            budget_penalty = max(estimated_cost - attraction_budget_cap, 0) * 4
         score = (
             travel_minutes * 40
-            + budget_penalty
             - must_bonus
             - float(place.get("rating") or 0) * 80
             + index * 10
@@ -207,13 +191,11 @@ def choose_multi_foods(
     attraction_chain: List[Place],
     food_candidates: List[Place],
     trip_days: int,
-    budget_plan: Optional[BudgetPlan] = None,
     travel_time_lookup: Optional[Dict[tuple, int]] = None,
 ) -> List[Place]:
+    # 多方案仍以景點動線為主，但美食地圖需要更完整的候選池，
+    # 因此這裡保留至少 15 筆，前台才能做分類與篩選。
     anchor_places = attraction_chain[: min(3, len(attraction_chain))]
-    per_meal_cap = 0
-    if budget_plan:
-        per_meal_cap = budget_plan.food_budget // max(trip_days, 1)
     ranked: List[Tuple[float, Place]] = []
     for index, place in enumerate(food_candidates):
         avg_route_minutes = 9999.0
@@ -223,20 +205,19 @@ def choose_multi_foods(
                 for anchor in anchor_places
             ] if travel_time_lookup else [9999 for _ in anchor_places]
             avg_route_minutes = sum(values) / len(values)
-        cost = int(place.get("estimatedCost") or 450)
-        budget_penalty = max(cost - per_meal_cap, 0) * 5 if per_meal_cap else 0
-        score = avg_route_minutes * 25 + budget_penalty - float(place.get("rating") or 0) * 70 + index * 15
+        score = avg_route_minutes * 25 - float(place.get("rating") or 0) * 70 + index * 15
         ranked.append((score, place))
     ranked.sort(key=lambda item: item[0])
     chosen: List[Place] = []
     used_categories = set()
+    target_count = max(trip_days * 2, 15)
     for _, place in ranked:
         category = place.get("category") or "unknown"
-        if category in used_categories and len(chosen) < max(trip_days + 1, 4):
+        if category in used_categories and len(chosen) < target_count:
             continue
         chosen.append(deepcopy(place))
         used_categories.add(category)
-        if len(chosen) >= max(trip_days + 1, 4):
+        if len(chosen) >= target_count:
             break
     return chosen
 
@@ -244,21 +225,20 @@ def choose_multi_foods(
 def build_default_strategy(profile: PlanningProfile) -> StrategyGuidance:
     return StrategyGuidance(
         search_topics=[
-            f"{profile.destination} transit-friendly neighborhoods",
-            f"{profile.destination} highlights matching {profile.travel_style or 'balanced travel'}",
-            f"{profile.destination} food picks within budget",
+            f"{profile.destination} 交通方便的住宿區域",
+            f"{profile.destination} 適合 {profile.travel_style or '平衡慢遊'} 的代表景點",
+            f"{profile.destination} 順路又值得吃的餐廳",
         ],
-        exclude_terms=["luxury"] if profile.budget and profile.budget < 12000 else [],
-        transport_strategy=profile.transport_needs or "Prefer public transit unless routes are too long.",
+        exclude_terms=[],
+        transport_strategy=profile.transport_needs or "以大眾運輸為主，必要時再改搭其他方式。",
         lodging_area_hint=profile.destination,
-        budget_focus="Reserve budget for intercity transport and lodging before daily activities.",
         search_keywords={
-            "lodging": [f"hotels in {profile.destination} near transit"],
-            "attractions": profile.must_visit or [f"top attractions in {profile.destination}"],
-            "food": profile.must_eat or [f"best restaurants in {profile.destination}"],
-            "transport": [f"{profile.origin} to {profile.destination} train", f"{profile.destination} transit pass"],
+            "lodging": [f"{profile.destination} 交通方便住宿", f"{profile.destination} 車站附近飯店"],
+            "attractions": profile.must_visit or [f"{profile.destination} 必去景點"],
+            "food": profile.must_eat or [f"{profile.destination} 推薦餐廳", f"{profile.destination} 在地美食"],
+            "transport": [f"{profile.origin} 到 {profile.destination} 交通", f"{profile.destination} 大眾運輸"],
         },
-        reasoning="Fallback strategy based on the destination, explicit preferences, and budget-aware defaults.",
+        reasoning="先確定住宿基地與主要區域，再用順路的景點與餐廳把每天的節奏排順。",
         used_llm=False,
         fallback_triggered=True,
     )

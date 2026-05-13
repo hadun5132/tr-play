@@ -6,19 +6,17 @@ from __future__ import annotations
 def build_comparison_summary(single_plan: dict, multi_plan: dict) -> dict:
     single_overview = single_plan.get("overview", {})
     multi_overview = multi_plan.get("overview", {})
-    single_budget_plan = single_plan.get("budgetPlan", {})
-    multi_budget_plan = multi_plan.get("budgetPlan", {})
     single_lodging = (single_plan.get("lodging") or [{}])[0]
     multi_lodging = (multi_plan.get("lodging") or [{}])[0]
     single_food = (single_plan.get("foodMap") or [{}])[0]
     multi_food = (multi_plan.get("foodMap") or [{}])[0]
-
-    daily_highlights = []
     single_days = single_plan.get("days", [])
     multi_days = multi_plan.get("days", [])
+
+    daily_highlights = []
     for index in range(max(len(single_days), len(multi_days))):
-        single_day = single_days[index] if index < len(single_days) else {"dateLabel": f"Day {index + 1}"}
-        multi_day = multi_days[index] if index < len(multi_days) else {"dateLabel": f"Day {index + 1}"}
+        single_day = single_days[index] if index < len(single_days) else {"dateLabel": f"第 {index + 1} 天"}
+        multi_day = multi_days[index] if index < len(multi_days) else {"dateLabel": f"第 {index + 1} 天"}
         daily_highlights.append(
             {
                 "day": single_day.get("dateLabel") or multi_day.get("dateLabel"),
@@ -32,40 +30,37 @@ def build_comparison_summary(single_plan: dict, multi_plan: dict) -> dict:
 
     return {
         "summaryCards": [
-            {"label": "Style", "value": multi_overview.get("style", "balanced"), "unit": ""},
+            {"label": "備選方案風格", "value": multi_overview.get("style", "平衡"), "unit": ""},
+            {"label": "備選方案節奏", "value": multi_overview.get("pacePreference", "平衡"), "unit": ""},
             {
-                "label": "Daily budget delta",
-                "value": int(multi_budget_plan.get("dailyFlexibleBudget", 0)) - int(single_budget_plan.get("dailyFlexibleBudget", 0)),
-                "unit": "",
-            },
-            {
-                "label": "Nightly pace",
-                "value": multi_overview.get("pacePreference", ""),
-                "unit": "",
-            },
-            {
-                "label": "Stop density delta",
+                "label": "停點數差異",
                 "value": sum(len(day.get("items", [])) for day in multi_days) - sum(len(day.get("items", [])) for day in single_days),
-                "unit": "stops",
+                "unit": "站",
+            },
+            {
+                "label": "移動時間差異",
+                "value": sum(int(day.get("totalTravelMinutes") or 0) for day in multi_days)
+                - sum(int(day.get("totalTravelMinutes") or 0) for day in single_days),
+                "unit": "分鐘",
             },
         ],
         "dailyHighlights": daily_highlights,
         "keyDifferences": [
-            f"Recommended plan style: {single_overview.get('style', 'balanced')}",
-            f"Alternative plan style: {multi_overview.get('style', 'balanced')}",
-            f"Recommended lodging base: {single_lodging.get('name', 'TBD')}",
-            f"Alternative lodging base: {multi_lodging.get('name', 'TBD')}",
-            f"Recommended food cue: {single_food.get('name', 'TBD')}",
-            f"Alternative food cue: {multi_food.get('name', 'TBD')}",
+            f"推薦方案風格：{single_overview.get('style', '平衡')}",
+            f"備選方案風格：{multi_overview.get('style', '平衡')}",
+            f"推薦住宿基地：{single_lodging.get('name', '未提供')}",
+            f"備選住宿基地：{multi_lodging.get('name', '未提供')}",
+            f"推薦美食重點：{single_food.get('name', '未提供')}",
+            f"備選美食重點：{multi_food.get('name', '未提供')}",
         ],
         "prosCons": {
             "single": [
-                "Keeps the strongest emotional highlights and follows the main trip brief closely.",
-                "May spend more budget to preserve marquee stops and signature meals.",
+                "推薦方案通常會保留較完整的代表性景點與主要動線。",
+                "如果你想多看一些點，推薦方案通常會比較有效率。",
             ],
             "multi": [
-                "Reflects a second-pass discussion that usually smooths route friction and nightly timing.",
-                "May trim some ambition in exchange for a calmer, more human rhythm.",
+                "備選方案通常會更重視早點回住宿、減少繞路與疲勞。",
+                "如果你想走得更順、更鬆，備選方案通常會比較適合。",
             ],
         },
     }
@@ -75,7 +70,7 @@ def describe_density_difference(single_day: dict, multi_day: dict) -> str:
     single_stops = len(single_day.get("items", []))
     multi_stops = len(multi_day.get("items", []))
     if multi_stops == single_stops:
-        return "Similar density"
+        return "兩個方案這一天的停點密度接近。"
     if multi_stops > single_stops:
-        return "Alternative plan is denser"
-    return "Alternative plan is lighter"
+        return "備選方案這一天安排得更滿。"
+    return "備選方案這一天安排得更鬆。"

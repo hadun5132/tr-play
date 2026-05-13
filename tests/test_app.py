@@ -9,10 +9,9 @@ from app import app
 class AppIntegrationTests(unittest.TestCase):
     def test_plan_endpoint_keeps_response_shape_with_new_fields(self):
         mock_plan = {
-            "overview": {"budget": 1000, "headline": "AI Recommended Plan"},
-            "intercityTransport": {"recommendedMode": "Transit", "estimatedRoundTripCost": 900},
-            "budgetPlan": {"dailyFlexibleBudget": 250},
-            "days": [{"dateLabel": "Day 1", "focus": "A", "items": [], "categorySpend": {}}],
+            "overview": {"headline": "AI 推薦方案"},
+            "intercityTransport": {"recommendedMode": "大眾運輸"},
+            "days": [{"dateLabel": "第 1 天", "focus": "A", "items": []}],
             "transportComparison": [],
             "sourceEvidence": {"lodging": [], "attractions": [], "food": []},
             "agentReports": [],
@@ -29,12 +28,9 @@ class AppIntegrationTests(unittest.TestCase):
             "llmUsed": False,
             "strategyPromptVersion": "strategy-v1",
             "fallbackTriggered": True,
-            "planningLogSummary": ["summary"],
-            "decisionTraceId": "trace-1",
-            "discussionRounds": [],
             "repairApplied": False,
-            "evidenceStats": {},
-            "apiStatusSummary": {},
+            "traceFile": "test_runs/sample.jsonl",
+            "runId": "trace-1",
         }
         client = TestClient(app)
 
@@ -43,7 +39,7 @@ class AppIntegrationTests(unittest.TestCase):
         ):
             response = client.post(
                 "/api/plan",
-                json={"origin": "Taipei", "destination": "Kyoto", "tripDays": 2, "budget": 5000},
+                json={"origin": "Taipei", "destination": "Kyoto", "tripDays": 2},
             )
 
         self.assertEqual(response.status_code, 200)
@@ -53,10 +49,9 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertIn("comparisonSummary", payload)
         self.assertIn("searchMeta", payload)
         self.assertIn("intercityTransport", payload["singlePlan"])
-        self.assertIn("budgetPlan", payload["singlePlan"])
         self.assertIn("llmUsed", payload["searchMeta"])
         self.assertIn("planRationale", payload["singlePlan"])
-        self.assertIn("decisionTraceId", payload["searchMeta"])
+        self.assertIn("traceFiles", payload["searchMeta"])
 
 
 if __name__ == "__main__":

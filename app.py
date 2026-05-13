@@ -28,7 +28,6 @@ class TravelRequest(BaseModel):
     stayNeeds: str = ""
     mustVisit: str = ""
     mustEat: str = ""
-    budget: int = Field(..., ge=0)
     travelStyle: str = ""
     language: str = "zh-TW"
     currency: str = "TWD"
@@ -112,18 +111,7 @@ def merge_search_meta(single_meta: Dict[str, Any], multi_meta: Dict[str, Any]) -
         "llmUsed": bool(single_meta.get("llmUsed") or multi_meta.get("llmUsed")),
         "strategyPromptVersion": multi_meta.get("strategyPromptVersion") or single_meta.get("strategyPromptVersion"),
         "fallbackTriggered": bool(single_meta.get("fallbackTriggered") or multi_meta.get("fallbackTriggered")),
-        "planningLogSummary": list(single_meta.get("planningLogSummary", [])) + list(multi_meta.get("planningLogSummary", [])),
-        "decisionTraceId": multi_meta.get("decisionTraceId") or single_meta.get("decisionTraceId"),
-        "discussionRounds": list(multi_meta.get("discussionRounds", [])),
         "repairApplied": bool(single_meta.get("repairApplied") or multi_meta.get("repairApplied")),
-        "evidenceStats": {
-            "single": single_meta.get("evidenceStats", {}),
-            "multi": multi_meta.get("evidenceStats", {}),
-        },
-        "apiStatusSummary": {
-            "single": single_meta.get("apiStatusSummary", {}),
-            "multi": multi_meta.get("apiStatusSummary", {}),
-        },
     }
 
 

@@ -24,7 +24,6 @@ def validate_itinerary_days(days: List[dict]) -> List[ValidationIssue]:
     issues.extend(_find_transport_fallbacks(days))
     issues.extend(_find_backtracking(days))
     issues.extend(_find_day_too_long(days))
-    issues.extend(_find_budget_problems(days))
     issues.extend(_find_remote_meals(days))
     issues.extend(_find_return_transport_gaps(days))
     issues.extend(_find_overpacked_days(days))
@@ -41,7 +40,7 @@ def _find_duplicate_places(days: Iterable[dict]) -> List[ValidationIssue]:
                 continue
             if item.get("segmentType") == "transport":
                 continue
-            if item.get("title", "").startswith("Return to "):
+            if item.get("title", "").startswith("返回住宿"):
                 continue
             if place_id:
                 place_rows.append((place_id, day_index, item_index, item.get("title", "")))
@@ -53,7 +52,7 @@ def _find_duplicate_places(days: Iterable[dict]) -> List[ValidationIssue]:
                 ValidationIssue(
                     code="duplicate_place",
                     severity="error",
-                    message=f"{title} is scheduled more than once.",
+                        message=f"{title} 被重複安排了。",
                     day_index=day_index,
                     item_index=item_index,
                     place_id=place_id,
@@ -74,7 +73,7 @@ def _find_long_segments(days: Iterable[dict]) -> List[ValidationIssue]:
                     ValidationIssue(
                         code="long_segment",
                         severity="error",
-                        message=f"{item.get('title', 'Stop')} requires {minutes} minutes of travel.",
+                        message=f"{item.get('title', '停靠點')} 的移動時間約 {minutes} 分鐘，路程偏長。",
                         day_index=day_index,
                         item_index=item_index,
                         place_id=item.get("placeId"),
@@ -97,7 +96,7 @@ def _find_transport_fallbacks(days: Iterable[dict]) -> List[ValidationIssue]:
                     ValidationIssue(
                         code="transport_fallback",
                         severity=severity,
-                        message=f"{item.get('title', 'Stop')} fell back from {requested} to {resolved}.",
+                        message=f"{item.get('title', '停靠點')} 的交通方式從 {requested} 改成了 {resolved}。",
                         day_index=day_index,
                         item_index=item_index,
                         place_id=item.get("placeId"),
@@ -118,7 +117,7 @@ def _find_backtracking(days: Iterable[dict]) -> List[ValidationIssue]:
                     ValidationIssue(
                         code="backtracking_route",
                         severity="warning",
-                        message="The route appears to zig-zag away from the lodging base.",
+                        message="這一天的動線有明顯折返，可能會繞路。",
                         day_index=day_index,
                     )
                 )
@@ -138,34 +137,7 @@ def _find_day_too_long(days: Iterable[dict]) -> List[ValidationIssue]:
                 ValidationIssue(
                     code="day_too_long",
                     severity="error",
-                    message=f"{day.get('dateLabel', f'Day {day_index + 1}')} ends too late.",
-                    day_index=day_index,
-                )
-            )
-    return issues
-
-
-def _find_budget_problems(days: Iterable[dict]) -> List[ValidationIssue]:
-    issues: List[ValidationIssue] = []
-    for day_index, day in enumerate(days):
-        planned_spend = int(day.get("plannedSpend") or 0)
-        day_budget = int(day.get("dayBudget") or 0)
-        if day_budget and planned_spend > day_budget:
-            issues.append(
-                ValidationIssue(
-                    code="budget_exceeded",
-                    severity="error",
-                    message=f"{day.get('dateLabel', f'Day {day_index + 1}')} exceeds the daily flexible budget.",
-                    day_index=day_index,
-                )
-            )
-        category_spend = day.get("categorySpend") or {}
-        if int(category_spend.get("food", 0)) > max(day_budget // 2, 1):
-            issues.append(
-                ValidationIssue(
-                    code="budget_bucket_underfunded",
-                    severity="warning",
-                    message="Food spending is dominating the daily budget allocation.",
+                    message=f"{day.get('dateLabel', f'第 {day_index + 1} 天')} 結束時間太晚。",
                     day_index=day_index,
                 )
             )
@@ -184,7 +156,7 @@ def _find_remote_meals(days: Iterable[dict]) -> List[ValidationIssue]:
                     ValidationIssue(
                         code="meal_too_far",
                         severity="warning",
-                        message=f"{item.get('title', 'Meal stop')} is too far from the previous stop.",
+                        message=f"{item.get('title', '用餐地點')} 與上一站距離偏遠，可能不順路。",
                         day_index=day_index,
                         item_index=item_index,
                         place_id=item.get("placeId"),
@@ -206,7 +178,7 @@ def _find_return_transport_gaps(days: Iterable[dict]) -> List[ValidationIssue]:
             ValidationIssue(
                 code="return_transport_not_reserved",
                 severity="error",
-                message="The final day does not leave enough time for the return trip.",
+                message="最後一天留給返程的時間不足。",
                 day_index=last_day_index,
             )
         )
@@ -222,7 +194,7 @@ def _find_overpacked_days(days: Iterable[dict]) -> List[ValidationIssue]:
                 ValidationIssue(
                     code="day_overpacked",
                     severity="warning",
-                    message=f"{day.get('dateLabel', f'Day {day_index + 1}')} is carrying too many stops.",
+                    message=f"{day.get('dateLabel', f'第 {day_index + 1} 天')} 停點過多，節奏可能太滿。",
                     day_index=day_index,
                 )
             )
@@ -242,7 +214,7 @@ def _find_scattered_days(days: Iterable[dict]) -> List[ValidationIssue]:
                 ValidationIssue(
                     code="day_too_scattered",
                     severity="warning",
-                    message="The day spreads too far from the lodging base and may feel tiring.",
+                    message="這一天離住宿點太遠，整體動線可能會很累。",
                     day_index=day_index,
                 )
             )

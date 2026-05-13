@@ -266,7 +266,7 @@ class OpenAIStrategyProvider:
         prompt = (
             "You are a travel planning strategy assistant. "
             "Return strict JSON with keys: searchTopics, excludeTerms, transportStrategy, "
-            "lodgingAreaHint, budgetFocus, searchKeywords, reasoning. "
+            "lodgingAreaHint, searchKeywords, reasoning. "
             "searchKeywords must contain arrays for lodging, attractions, food, transport. "
             "Keep outputs concise and practical."
         )
@@ -275,7 +275,7 @@ class OpenAIStrategyProvider:
     def build_brief(self, profile_payload: dict) -> dict:
         prompt = (
             "You are a travel planner that prepares a concise planning brief before itinerary generation. "
-            "Return strict JSON with keys: summary, planningStyle, pacing, nightlyReturnBy, budgetingMode, "
+            "Return strict JSON with keys: summary, planningStyle, pacing, nightlyReturnBy, "
             "candidateHints, reasoning. candidateHints must contain arrays for lodging, attractions, food, transport. "
             "The brief should prefer realistic schedules and human-like routing."
         )
@@ -284,7 +284,7 @@ class OpenAIStrategyProvider:
     def discuss_alternative(self, *, base_plan: dict, profile_payload: dict) -> dict:
         prompt = (
             "You are simulating a two-voice itinerary discussion. "
-            "Return strict JSON with keys: rounds, alternativeStyle, budgetAdjustment, paceAdjustment, "
+            "Return strict JSON with keys: rounds, alternativeStyle, paceAdjustment, "
             "foodEmphasis, neighborhoodPreference, summary, rationale. "
             "rounds must be an array of objects with keys role, stance, summary, decisions."
         )

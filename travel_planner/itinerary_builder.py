@@ -1,45 +1,34 @@
 from __future__ import annotations
 
-"""Route resolution, day clustering, and itinerary repair flow."""
+"""Route resolution, day balancing, and itinerary repair flow."""
 
 from copy import deepcopy
 from datetime import timedelta
 from itertools import permutations
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Sequence
 
 from search_providers import ProviderFailure
 
 from .itinerary_validator import MAX_DRIVE_MINUTES, MAX_TRANSIT_MINUTES, MAX_WALK_MINUTES, validate_itinerary_days
 from .planning_models import (
-    BudgetPlan,
     DayPlanCandidate,
     Place,
     PlanningFailure,
     PlanningProfile,
     RouteEvaluation,
     SearchSession,
-    ValidationIssue,
     build_day_label,
     combine_date_and_clock,
-    compute_place_cost,
     format_clock,
     maps_search_url,
 )
 
 DAY_START_TIME = "09:00"
 DAY_END_TIME = "21:00"
-MEAL_DURATION_MINUTES = 90
-ATTRACTION_STAY_MINUTES = 120
+MEAL_DURATION_MINUTES = 75
+ATTRACTION_STAY_MINUTES = 105
+TRANSITION_BUFFER_MINUTES = 20
 FINAL_BUFFER_MINUTES = 60
-
-
-def estimate_transport_cost(mode: str, distance_meters: int) -> int:
-    kilometers = max(distance_meters / 1000, 1)
-    if mode == "TRANSIT":
-        return int(35 + kilometers * 8)
-    if mode == "DRIVE":
-        return int(90 + kilometers * 25)
-    return 0
 
 
 def fetch_route_with_cache(session: SearchSession, origin: dict, destination: dict, travel_mode: str) -> dict:
@@ -94,19 +83,19 @@ def resolve_route(session: SearchSession, origin: dict, destination: dict, reque
             session.fail(failure)
     if last_no_result is not None:
         session.fail(last_no_result)
-    raise PlanningFailure("provider_error", "Unable to resolve route.", search_meta=session.to_meta(), status_code=503)
+    raise PlanningFailure("provider_error", "無法取得路線資料。", search_meta=session.to_meta(), status_code=503)
 
 
 def build_transport_modes(*, session: SearchSession, origin: Place, destination: Place) -> List[dict]:
     rows = []
-    for requested_mode, label in [("TRANSIT", "Transit"), ("DRIVE", "Drive"), ("WALK", "Walk")]:
+    label_map = {"TRANSIT": "大眾運輸", "DRIVE": "開車", "WALK": "步行"}
+    for requested_mode in ["TRANSIT", "DRIVE", "WALK"]:
         try:
             route = resolve_route(session, origin["location"], destination["location"], requested_mode)
             rows.append(
                 {
-                    "name": label,
+                    "name": label_map[requested_mode],
                     "durationMinutes": route.duration_minutes,
-                    "cost": estimate_transport_cost(requested_mode, route.distance_meters),
                     "notes": route.summary,
                     "source": route.source,
                     "sourceUrl": destination.get("sourceUrl") or maps_search_url(destination["name"]),
@@ -121,13 +110,12 @@ def build_transport_modes(*, session: SearchSession, origin: Place, destination:
                 raise
             rows.append(
                 {
-                    "name": label,
+                    "name": label_map[requested_mode],
                     "durationMinutes": 0,
-                    "cost": 0,
-                    "notes": "No route returned by Google Routes for this mode.",
+                    "notes": "目前無法取得這種交通方式的路線。",
                     "source": "google_routes",
                     "sourceUrl": destination.get("sourceUrl") or maps_search_url(destination["name"]),
-                    "warnings": ["Route unavailable"],
+                    "warnings": ["路線不可用"],
                     "availability": "unavailable",
                     "requestedMode": requested_mode,
                     "resolvedMode": "",
@@ -162,7 +150,6 @@ def build_itinerary_days(
     attractions: List[Place],
     foods: List[Place],
     session: SearchSession,
-    budget_plan: BudgetPlan,
     first_day_start_time: str = DAY_START_TIME,
     last_day_end_time: str = DAY_END_TIME,
 ) -> List[dict]:
@@ -175,37 +162,33 @@ def build_itinerary_days(
             for (origin, destination), route in list(travel_time_matrix.items())[:6]
         },
     )
-    day_candidates: List[DayPlanCandidate] = []
-    attraction_buckets = cluster_attractions_by_day(attractions, lodging, profile.trip_days, travel_time_matrix)
-    used_food_ids: set[str] = set()
-    remaining_budget = budget_plan.daily_flexible_budget * max(profile.trip_days, 1)
 
+    day_windows = build_day_windows(profile.trip_days, first_day_start_time, last_day_end_time)
+    target_sizes = build_day_attraction_targets(len(attractions), day_windows)
+    attraction_buckets = distribute_attractions_by_day(attractions, lodging, target_sizes, travel_time_matrix)
+
+    day_candidates: List[DayPlanCandidate] = []
+    used_food_ids: set[str] = set()
     for day_index, bucket in enumerate(attraction_buckets):
-        food = choose_nearest_unused_food(
-            bucket[-1] if bucket else lodging,
-            foods,
-            used_food_ids,
-            travel_time_matrix,
+        lunch_food, dinner_food = choose_day_meals(
+            attractions=bucket,
+            lodging=lodging,
+            foods=foods,
+            used_food_ids=used_food_ids,
+            travel_time_matrix=travel_time_matrix,
         )
-        if food.get("placeId"):
-            used_food_ids.add(food["placeId"])
-        day_start = first_day_start_time if day_index == 0 else DAY_START_TIME
-        day_end = last_day_end_time if day_index == profile.trip_days - 1 else DAY_END_TIME
-        day_budget = min(budget_plan.daily_flexible_budget, remaining_budget) if remaining_budget > 0 else 0
         candidate = create_day_candidate(
             profile=profile,
             lodging=lodging,
             attractions=bucket,
-            food=food,
+            lunch_food=lunch_food,
+            dinner_food=dinner_food,
             session=session,
             day_index=day_index,
-            day_budget=day_budget,
             travel_time_matrix=travel_time_matrix,
-            day_start_time=day_start,
-            day_end_time=day_end,
-            remaining_budget=remaining_budget,
+            day_start_time=day_windows[day_index]["start"],
+            day_end_time=day_windows[day_index]["end"],
         )
-        remaining_budget = max(remaining_budget - candidate.planned_spend, 0)
         day_candidates.append(candidate)
 
     repaired = repair_itinerary_days(
@@ -220,80 +203,90 @@ def build_itinerary_days(
     return [day.to_payload() for day in repaired]
 
 
-def cluster_attractions_by_day(
+def build_day_windows(trip_days: int, first_day_start_time: str, last_day_end_time: str) -> List[dict]:
+    windows = []
+    for day_index in range(trip_days):
+        windows.append(
+            {
+                "start": first_day_start_time if day_index == 0 else DAY_START_TIME,
+                "end": last_day_end_time if day_index == trip_days - 1 else DAY_END_TIME,
+            }
+        )
+    return windows
+
+
+def build_day_attraction_targets(total_attractions: int, day_windows: Sequence[dict]) -> List[int]:
+    capacities = []
+    for window in day_windows:
+        start = combine_date_and_clock(None, window["start"])
+        end = combine_date_and_clock(None, window["end"])
+        available_hours = max((end - start).total_seconds() / 3600, 0)
+        capacities.append(1 if available_hours < 8 else 2)
+
+    targets = [0 for _ in capacities]
+    remaining = total_attractions
+
+    # 先讓每一天至少有一個主要景點，再依照可用時段補第二個。
+    for index, capacity in enumerate(capacities):
+        if remaining <= 0 or capacity <= 0:
+            continue
+        targets[index] += 1
+        remaining -= 1
+
+    while remaining > 0:
+        candidate_indexes = [idx for idx, capacity in enumerate(capacities) if targets[idx] < capacity]
+        if not candidate_indexes:
+            break
+        best_index = min(candidate_indexes, key=lambda idx: (targets[idx], idx))
+        targets[best_index] += 1
+        remaining -= 1
+    return targets
+
+
+def distribute_attractions_by_day(
     attractions: Sequence[Place],
     lodging: Place,
-    trip_days: int,
+    target_sizes: Sequence[int],
     travel_time_matrix: Dict[tuple, RouteEvaluation],
 ) -> List[List[Place]]:
+    day_count = len(target_sizes)
+    if day_count == 0:
+        return []
     if not attractions:
-        return [[] for _ in range(trip_days)]
-    sorted_by_anchor = sorted(
+        return [[] for _ in range(day_count)]
+
+    ordered = sorted(
         attractions,
         key=lambda place: (
             _route_minutes_between(lodging, place, travel_time_matrix),
             -float(place.get("rating") or 0),
         ),
     )
-    day_count = max(trip_days, 1)
-    target_sizes = _target_bucket_sizes(len(sorted_by_anchor), day_count)
-    seeds = _pick_day_seeds(sorted_by_anchor, day_count, travel_time_matrix)
-    buckets: List[List[Place]] = [[seed] for seed in seeds]
-    remaining = [place for place in sorted_by_anchor if place.get("placeId") not in {seed.get("placeId") for seed in seeds}]
 
-    for place in remaining:
-        best_bucket_index = min(
-            range(len(buckets)),
-            key=lambda index: (
-                len(buckets[index]) >= target_sizes[index],
-                _route_minutes_to_bucket(place, buckets[index], travel_time_matrix),
-                len(buckets[index]),
+    buckets: List[List[Place]] = [[] for _ in range(day_count)]
+    cursor = 0
+    for day_index, target_size in enumerate(target_sizes):
+        for _ in range(target_size):
+            if cursor >= len(ordered):
+                break
+            buckets[day_index].append(deepcopy(ordered[cursor]))
+            cursor += 1
+
+    while cursor < len(ordered):
+        best_bucket = min(
+            range(day_count),
+            key=lambda idx: (
+                len(buckets[idx]),
+                _route_minutes_to_bucket(ordered[cursor], buckets[idx], travel_time_matrix),
+                idx,
             ),
         )
-        buckets[best_bucket_index].append(deepcopy(place))
+        buckets[best_bucket].append(deepcopy(ordered[cursor]))
+        cursor += 1
 
     for bucket_index, bucket in enumerate(buckets):
         buckets[bucket_index] = order_bucket_places(bucket, lodging, travel_time_matrix)
-
-    while len(buckets) < day_count:
-        buckets.append([])
-    return buckets[:day_count]
-
-
-def _target_bucket_sizes(total_places: int, day_count: int) -> List[int]:
-    base = total_places // day_count
-    remainder = total_places % day_count
-    return [base + (1 if index < remainder else 0) for index in range(day_count)]
-
-
-def _pick_day_seeds(
-    attractions: Sequence[Place],
-    day_count: int,
-    travel_time_matrix: Dict[tuple, RouteEvaluation],
-) -> List[Place]:
-    seeds: List[Place] = [deepcopy(attractions[0])]
-    while len(seeds) < min(day_count, len(attractions)):
-        candidate = max(
-            attractions,
-            key=lambda place: min(
-                _route_minutes_between(place, seed, travel_time_matrix) for seed in seeds
-            ),
-        )
-        if candidate.get("placeId") not in {seed.get("placeId") for seed in seeds}:
-            seeds.append(deepcopy(candidate))
-        else:
-            break
-    return seeds
-
-
-def _route_minutes_to_bucket(
-    place: Place,
-    bucket: Sequence[Place],
-    travel_time_matrix: Dict[tuple, RouteEvaluation],
-) -> float:
-    if not bucket:
-        return 0.0
-    return sum(_route_minutes_between(place, existing, travel_time_matrix) for existing in bucket) / len(bucket)
+    return buckets
 
 
 def order_bucket_places(
@@ -306,6 +299,7 @@ def order_bucket_places(
             [deepcopy(place) for place in bucket],
             key=lambda place: _route_minutes_between(lodging, place, travel_time_matrix),
         )
+
     best_order = None
     best_score = float("inf")
     for candidate_order in permutations(bucket):
@@ -316,6 +310,27 @@ def order_bucket_places(
             best_score = score
             best_order = candidate_order
     return [deepcopy(place) for place in (best_order or bucket)]
+
+
+def choose_day_meals(
+    *,
+    attractions: Sequence[Place],
+    lodging: Place,
+    foods: Sequence[Place],
+    used_food_ids: set[str],
+    travel_time_matrix: Dict[tuple, RouteEvaluation],
+) -> tuple[Place, Place]:
+    lunch_anchor = attractions[0] if attractions else lodging
+    lunch_food = choose_nearest_unused_food(lunch_anchor, foods, used_food_ids, travel_time_matrix)
+    if lunch_food.get("placeId"):
+        used_food_ids.add(lunch_food["placeId"])
+
+    dinner_anchor = attractions[-1] if attractions else lunch_food
+    dinner_food = choose_nearest_unused_food(dinner_anchor, foods, used_food_ids, travel_time_matrix)
+    if dinner_food.get("placeId"):
+        used_food_ids.add(dinner_food["placeId"])
+
+    return lunch_food, dinner_food
 
 
 def choose_nearest_unused_food(
@@ -341,14 +356,13 @@ def create_day_candidate(
     profile: PlanningProfile,
     lodging: Place,
     attractions: Sequence[Place],
-    food: Place,
+    lunch_food: Place,
+    dinner_food: Place,
     session: SearchSession,
     day_index: int,
-    day_budget: int,
     travel_time_matrix: Dict[tuple, RouteEvaluation],
     day_start_time: str,
     day_end_time: str,
-    remaining_budget: int,
 ) -> DayPlanCandidate:
     current_origin = lodging
     current_time = combine_date_and_clock(None, day_start_time)
@@ -356,45 +370,32 @@ def create_day_candidate(
     items: List[dict] = []
     total_travel_minutes = 0
     total_stay_minutes = 0
-    planned_spend = 0
-    category_spend = {"transport": 0, "food": 0, "attraction": 0}
 
-    sequence = [deepcopy(place) for place in attractions]
-    if food:
-        sequence.append(deepcopy(food))
+    sequence = build_day_sequence(attractions, lunch_food, dinner_food)
 
-    for place in sequence:
-        segment_type = "food" if food and place.get("placeId") == food.get("placeId") else "attraction"
+    for sequence_index, entry in enumerate(sequence):
+        place = entry["place"]
+        segment_type = entry["segmentType"]
         requested_mode = "WALK" if segment_type == "food" else "TRANSIT"
         route = _lookup_route(current_origin, place, travel_time_matrix, session, requested_mode)
         if route.duration_minutes > _requested_mode_limit(requested_mode):
             continue
+
         arrive_time = current_time + timedelta(minutes=route.duration_minutes)
         stay_minutes = MEAL_DURATION_MINUTES if segment_type == "food" else ATTRACTION_STAY_MINUTES
         leave_time = arrive_time + timedelta(minutes=stay_minutes)
+        transition_buffer = timedelta(minutes=TRANSITION_BUFFER_MINUTES if sequence_index < len(sequence) - 1 else 0)
 
-        transport_cost = estimate_transport_cost(route.requested_mode, route.distance_meters)
-        place_cost = compute_place_cost(place, segment_type)
-        estimated_spend = transport_cost + place_cost
-        projected_return_route = None
-        projected_return_cost = 0
-        projected_end_time = leave_time
+        projected_end_time = leave_time + transition_buffer
         if place.get("placeId") != lodging.get("placeId"):
             projected_return_route = _lookup_route(place, lodging, travel_time_matrix, session, "TRANSIT")
-            projected_return_cost = estimate_transport_cost(projected_return_route.requested_mode, projected_return_route.distance_meters)
-            projected_end_time = leave_time + timedelta(minutes=projected_return_route.duration_minutes)
-        projected_spend = planned_spend + estimated_spend + projected_return_cost
-        if items and day_budget and projected_spend > day_budget:
-            break
+            projected_end_time += timedelta(minutes=projected_return_route.duration_minutes)
+
         if items and projected_end_time > available_end_dt:
             break
 
-        category_spend["transport"] += transport_cost
-        category_spend[segment_type] += place_cost
-        planned_spend += estimated_spend
         total_travel_minutes += route.duration_minutes
         total_stay_minutes += stay_minutes
-
         items.append(
             itinerary_item(
                 title=place["name"],
@@ -407,23 +408,18 @@ def create_day_candidate(
                 arrive_time=arrive_time,
                 leave_time=leave_time,
                 segment_type=segment_type,
-                estimated_spend=estimated_spend,
-                transport_cost=transport_cost,
-                place_cost=place_cost,
             )
         )
-        current_time = leave_time
+        current_time = leave_time + transition_buffer
         current_origin = place
 
     if current_origin.get("placeId") != lodging.get("placeId"):
         return_route = _lookup_route(current_origin, lodging, travel_time_matrix, session, "TRANSIT")
         current_time += timedelta(minutes=return_route.duration_minutes)
         total_travel_minutes += return_route.duration_minutes
-        category_spend["transport"] += estimate_transport_cost(return_route.requested_mode, return_route.distance_meters)
-        planned_spend += estimate_transport_cost(return_route.requested_mode, return_route.distance_meters)
         items.append(
             itinerary_item(
-                title=f"Return to {lodging['name']}",
+                title=f"返回住宿：{lodging['name']}",
                 origin_name=current_origin["name"],
                 destination_name=lodging["name"],
                 route=return_route,
@@ -433,31 +429,52 @@ def create_day_candidate(
                 arrive_time=current_time,
                 leave_time=current_time,
                 segment_type="transport",
-                estimated_spend=estimate_transport_cost(return_route.requested_mode, return_route.distance_meters),
-                transport_cost=estimate_transport_cost(return_route.requested_mode, return_route.distance_meters),
-                place_cost=0,
             )
         )
 
     focus_names = [place["name"] for place in attractions[:2]]
-    focus = " + ".join(focus_names) if focus_names else (food["name"] if food else lodging["name"])
+    focus = "、".join(focus_names) if focus_names else lodging["name"]
     planned_end = format_clock(current_time)
     available_end = format_clock(available_end_dt)
-    remaining_after_day = max(remaining_budget - planned_spend, 0)
     return DayPlanCandidate(
         date_label=build_day_label(day_index, profile.travel_dates),
         focus=focus,
-        day_budget=day_budget,
         items=items,
         available_start_time=day_start_time,
         available_end_time=available_end,
         planned_end_time=planned_end,
         total_travel_minutes=total_travel_minutes,
         total_stay_minutes=total_stay_minutes,
-        planned_spend=planned_spend,
-        category_spend=category_spend,
-        remaining_budget_after_day=remaining_after_day,
     )
+
+
+def build_day_sequence(attractions: Sequence[Place], lunch_food: Place, dinner_food: Place) -> List[dict]:
+    sequence: List[dict] = []
+    if len(attractions) >= 2:
+        sequence.extend(
+            [
+                {"place": deepcopy(attractions[0]), "segmentType": "attraction"},
+                {"place": deepcopy(lunch_food), "segmentType": "food"},
+                {"place": deepcopy(attractions[1]), "segmentType": "attraction"},
+                {"place": deepcopy(dinner_food), "segmentType": "food"},
+            ]
+        )
+    elif len(attractions) == 1:
+        sequence.extend(
+            [
+                {"place": deepcopy(lunch_food), "segmentType": "food"},
+                {"place": deepcopy(attractions[0]), "segmentType": "attraction"},
+                {"place": deepcopy(dinner_food), "segmentType": "food"},
+            ]
+        )
+    else:
+        sequence.extend(
+            [
+                {"place": deepcopy(lunch_food), "segmentType": "food"},
+                {"place": deepcopy(dinner_food), "segmentType": "food"},
+            ]
+        )
+    return sequence
 
 
 def itinerary_item(
@@ -472,9 +489,6 @@ def itinerary_item(
     arrive_time,
     leave_time,
     segment_type: str,
-    estimated_spend: int,
-    transport_cost: int,
-    place_cost: int,
 ) -> dict:
     base_distance = _distance_from_base(lodging, place, route, segment_type)
     return {
@@ -482,13 +496,13 @@ def itinerary_item(
         "title": title,
         "from": origin_name,
         "to": destination_name,
-        "transport": route.mode_label,
+        "transport": localize_mode_label(route.mode_label),
         "requestedTransport": route.requested_mode,
         "resolvedTransport": route.resolved_mode,
         "travelMinutes": route.duration_minutes,
         "stayMinutes": stay_minutes,
         "mapsUrl": place.get("sourceUrl") or maps_search_url(title),
-        "notes": place.get("reviewSummary") or "Selected for itinerary fit.",
+        "notes": place.get("reviewSummary") or "此站與整體動線相容。",
         "placeId": place.get("placeId"),
         "evidence": place.get("reasonSelected") or place.get("reviewSummary") or "",
         "source": place.get("source"),
@@ -506,9 +520,6 @@ def itinerary_item(
             "mode": route.resolved_mode,
         },
         "segmentType": segment_type,
-        "estimatedSpend": estimated_spend,
-        "transportCost": transport_cost,
-        "placeCost": place_cost,
     }
 
 
@@ -525,18 +536,20 @@ def repair_itinerary_days(
     for _ in range(2):
         payload_days = [day.to_payload() for day in days]
         issues = validate_itinerary_days(payload_days)
-        for day in days:
-            day.issues = [issue for issue in issues if issue.day_index == _index_for_day(days, day)]
+        for day_index, day in enumerate(days):
+            day.issues = [issue for issue in issues if issue.day_index == day_index]
+
         repair_count = 0
         for issue in issues:
             if issue.day_index is None:
                 continue
             if issue.code in {"long_segment", "transport_fallback", "meal_too_far"}:
                 repair_count += int(_repair_day_food(days[issue.day_index], lodging, foods, used_food_ids, session, travel_time_matrix))
-            if issue.code in {"day_too_long", "budget_exceeded", "return_transport_not_reserved"}:
+            if issue.code in {"day_too_long", "return_transport_not_reserved", "day_overpacked", "day_too_scattered"}:
                 repair_count += int(_trim_day(days[issue.day_index]))
         if repair_count == 0:
             break
+
     final_payload_days = [day.to_payload() for day in days]
     final_issues = validate_itinerary_days(final_payload_days)
     for day_index, day in enumerate(days):
@@ -552,37 +565,31 @@ def _repair_day_food(
     session: SearchSession,
     travel_time_matrix: Dict[tuple, RouteEvaluation],
 ) -> bool:
-    if not day.items:
+    food_items = [item for item in day.items if item.get("segmentType") == "food"]
+    if not food_items:
         return False
-    dinner_item = next((item for item in reversed(day.items) if item.get("segmentType") == "food"), None)
-    if dinner_item is None:
-        return False
-    anchor_item = next((item for item in reversed(day.items) if item.get("title") == dinner_item.get("from")), None)
-    if anchor_item is None:
-        return False
-    anchor_place = next((food for food in foods if food.get("name") == anchor_item["title"]), lodging)
+    target_item = food_items[-1]
+    anchor_title = target_item.get("from")
+    anchor_place = next((food for food in foods if food.get("name") == anchor_title), lodging)
     replacement = min(
-        [food for food in foods if food.get("placeId") != dinner_item.get("placeId") and food.get("placeId") not in used_food_ids]
+        [food for food in foods if food.get("placeId") != target_item.get("placeId") and food.get("placeId") not in used_food_ids]
         or list(foods),
         key=lambda food: _route_minutes_between(anchor_place, food, travel_time_matrix),
     )
     route = _lookup_route(anchor_place, replacement, travel_time_matrix, session, "WALK")
-    arrive_dt = combine_date_and_clock(None, dinner_item["arriveTime"])
-    leave_dt = arrive_dt + timedelta(minutes=int(dinner_item.get("stayMinutes") or MEAL_DURATION_MINUTES))
-    day.items[day.items.index(dinner_item)] = itinerary_item(
+    arrive_dt = combine_date_and_clock(None, target_item["arriveTime"])
+    leave_dt = arrive_dt + timedelta(minutes=int(target_item.get("stayMinutes") or MEAL_DURATION_MINUTES))
+    day.items[day.items.index(target_item)] = itinerary_item(
         title=replacement["name"],
-        origin_name=anchor_item["title"],
+        origin_name=anchor_place["name"],
         destination_name=replacement["name"],
         route=route,
         place=replacement,
-        stay_minutes=int(dinner_item.get("stayMinutes") or MEAL_DURATION_MINUTES),
+        stay_minutes=int(target_item.get("stayMinutes") or MEAL_DURATION_MINUTES),
         lodging=lodging,
         arrive_time=arrive_dt,
         leave_time=leave_dt,
         segment_type="food",
-        estimated_spend=estimate_transport_cost(route.requested_mode, route.distance_meters) + compute_place_cost(replacement, "food"),
-        transport_cost=estimate_transport_cost(route.requested_mode, route.distance_meters),
-        place_cost=compute_place_cost(replacement, "food"),
     )
     if replacement.get("placeId"):
         used_food_ids.add(replacement["placeId"])
@@ -590,27 +597,15 @@ def _repair_day_food(
 
 
 def _trim_day(day: DayPlanCandidate) -> bool:
-    removable = [item for item in day.items if item.get("segmentType") in {"food", "attraction"}]
-    if len(removable) <= 1:
+    removable = [item for item in day.items if item.get("segmentType") == "attraction"]
+    if not removable:
         return False
     removed = removable[-1]
     day.items.remove(removed)
-    day.planned_spend = max(day.planned_spend - int(removed.get("estimatedSpend") or 0), 0)
-    segment_type = removed.get("segmentType") or "attraction"
-    if segment_type in day.category_spend:
-        day.category_spend[segment_type] = max(
-            int(day.category_spend.get(segment_type, 0)) - int(removed.get("placeCost") or 0),
-            0,
-        )
-    day.planned_end_time = day.items[-1].get("leaveTime", day.available_start_time)
+    last_real_stop = next((item for item in reversed(day.items) if item.get("segmentType") != "transport"), None)
+    if last_real_stop:
+        day.planned_end_time = last_real_stop.get("leaveTime", day.available_start_time)
     return True
-
-
-def _index_for_day(days: Sequence[DayPlanCandidate], day: DayPlanCandidate) -> int:
-    for index, current in enumerate(days):
-        if current.date_label == day.date_label:
-            return index
-    return 0
 
 
 def _route_minutes_between(
@@ -622,6 +617,16 @@ def _route_minutes_between(
     if key in travel_time_matrix:
         return travel_time_matrix[key].duration_minutes
     return 9999
+
+
+def _route_minutes_to_bucket(
+    place: Place,
+    bucket: Sequence[Place],
+    travel_time_matrix: Dict[tuple, RouteEvaluation],
+) -> float:
+    if not bucket:
+        return 0.0
+    return sum(_route_minutes_between(place, existing, travel_time_matrix) for existing in bucket) / len(bucket)
 
 
 def _distance_from_base(
@@ -657,3 +662,11 @@ def _requested_mode_limit(requested_mode: str) -> int:
     if requested_mode == "DRIVE":
         return MAX_DRIVE_MINUTES
     return MAX_TRANSIT_MINUTES
+
+
+def localize_mode_label(mode_label: str) -> str:
+    return {
+        "Transit": "大眾運輸",
+        "Drive": "開車",
+        "Walk": "步行",
+    }.get(mode_label, mode_label)

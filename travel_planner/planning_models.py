@@ -43,7 +43,6 @@ class PlanningProfile:
     destination: str
     trip_days: int
     travel_dates: str
-    budget: int
     travel_style: str
     transport_needs: str
     route_needs: str
@@ -108,40 +107,11 @@ class ValidationIssue:
 
 
 @dataclass(frozen=True)
-class BudgetPlan:
-    total_budget: int
-    intercity_transport_budget: int
-    lodging_budget: int
-    local_transport_budget: int
-    food_budget: int
-    attraction_budget: int
-    reserve_buffer: int
-    daily_flexible_budget: int
-    remaining_budget: int
-    estimated: bool = True
-
-    def to_payload(self) -> dict:
-        return {
-            "totalBudget": self.total_budget,
-            "intercityTransportBudget": self.intercity_transport_budget,
-            "lodgingBudget": self.lodging_budget,
-            "localTransportBudget": self.local_transport_budget,
-            "foodBudget": self.food_budget,
-            "attractionBudget": self.attraction_budget,
-            "reserveBuffer": self.reserve_buffer,
-            "dailyFlexibleBudget": self.daily_flexible_budget,
-            "remainingBudget": self.remaining_budget,
-            "estimated": self.estimated,
-        }
-
-
-@dataclass(frozen=True)
 class StrategyGuidance:
     search_topics: List[str]
     exclude_terms: List[str]
     transport_strategy: str
     lodging_area_hint: str
-    budget_focus: str
     search_keywords: Dict[str, List[str]]
     reasoning: str
     used_llm: bool = False
@@ -154,7 +124,6 @@ class StrategyGuidance:
             "excludeTerms": list(self.exclude_terms),
             "transportStrategy": self.transport_strategy,
             "lodgingAreaHint": self.lodging_area_hint,
-            "budgetFocus": self.budget_focus,
             "searchKeywords": deepcopy(self.search_keywords),
             "reasoning": self.reasoning,
             "usedLlm": self.used_llm,
@@ -169,7 +138,6 @@ class PlanningBrief:
     planning_style: str
     pacing: str
     nightly_return_by: str
-    budgeting_mode: str
     candidate_hints: Dict[str, List[str]]
     reasoning: str
 
@@ -179,7 +147,6 @@ class PlanningBrief:
             "planningStyle": self.planning_style,
             "pacing": self.pacing,
             "nightlyReturnBy": self.nightly_return_by,
-            "budgetingMode": self.budgeting_mode,
             "candidateHints": deepcopy(self.candidate_hints),
             "reasoning": self.reasoning,
         }
@@ -190,7 +157,6 @@ class FlightSegment:
     mode: str
     departure_anchor: str
     arrival_anchor: str
-    estimated_fare_range: str
     booking_required: bool
     notes: str
 
@@ -199,7 +165,6 @@ class FlightSegment:
             "mode": self.mode,
             "departureAnchor": self.departure_anchor,
             "arrivalAnchor": self.arrival_anchor,
-            "estimatedFareRange": self.estimated_fare_range,
             "bookingRequired": self.booking_required,
             "notes": self.notes,
         }
@@ -225,31 +190,23 @@ class DiscussionRound:
 class DayPlanCandidate:
     date_label: str
     focus: str
-    day_budget: int
     items: List[dict]
     available_start_time: str
     available_end_time: str
     planned_end_time: str
     total_travel_minutes: int
     total_stay_minutes: int
-    planned_spend: int
-    category_spend: Dict[str, int]
-    remaining_budget_after_day: int
     issues: List[ValidationIssue] = field(default_factory=list)
 
     def to_payload(self) -> dict:
         return {
             "dateLabel": self.date_label,
             "focus": self.focus,
-            "dayBudget": self.day_budget,
             "availableStartTime": self.available_start_time,
             "availableEndTime": self.available_end_time,
             "plannedEndTime": self.planned_end_time,
             "totalTravelMinutes": self.total_travel_minutes,
             "totalStayMinutes": self.total_stay_minutes,
-            "plannedSpend": self.planned_spend,
-            "categorySpend": deepcopy(self.category_spend),
-            "remainingBudgetAfterDay": self.remaining_budget_after_day,
             "items": deepcopy(self.items),
             "validationIssues": [issue.to_payload() for issue in self.issues],
         }
@@ -446,19 +403,7 @@ class SearchSession:
             "llmUsed": bool(self.strategy and self.strategy.used_llm),
             "strategyPromptVersion": self.strategy.prompt_version if self.strategy else "",
             "fallbackTriggered": bool(self.strategy and self.strategy.fallback_triggered),
-            "planningLogSummary": list(self.planning_log_summary),
-            "decisionTraceId": self.run_id,
-            "discussionRounds": deepcopy(self.discussion_rounds),
             "repairApplied": self.repair_applied,
-            "evidenceStats": {
-                provider: {
-                    "success": stats["success"],
-                    "error": stats["error"],
-                }
-                for provider, stats in self.provider_trace_stats.items()
-            },
-            "apiStatusSummary": deepcopy(self.notes.get("apiStatusSummary", {})),
-            "notes": deepcopy(self.notes),
             "traceFile": self.trace_file,
             "runId": self.run_id,
         }
@@ -492,7 +437,7 @@ def split_values(raw_value: str) -> List[str]:
     if not raw_value:
         return []
     normalized = raw_value
-    for separator in [",", "，", ";", "；", "\n", "/", "／", "|", "｜", "、"]:
+    for separator in [",", "，", "、", ";", "；", "\n", "/", "|"]:
         normalized = normalized.replace(separator, "|")
     return [part.strip() for part in normalized.split("|") if part.strip()]
 
@@ -505,12 +450,12 @@ def summarize_companions(request_data: Dict[str, Any]) -> str:
     note = str(request_data.get("companionNote", "") or "").strip()
     parts: List[str] = []
     if adults:
-        parts.append(f"{adults} adults")
+        parts.append(f"{adults} 位大人")
     if children:
-        parts.append(f"{children} children")
+        parts.append(f"{children} 位小孩")
     if note:
         parts.append(note)
-    return ", ".join(parts) if parts else "unspecified group"
+    return "、".join(parts) if parts else "同行資訊未提供"
 
 
 def build_request_profile(request_data: Dict[str, Any]) -> PlanningProfile:
@@ -519,7 +464,6 @@ def build_request_profile(request_data: Dict[str, Any]) -> PlanningProfile:
         destination=str(request_data["destination"]).strip(),
         trip_days=int(request_data["tripDays"]),
         travel_dates=str(request_data.get("travelDates", "") or "").strip(),
-        budget=int(request_data.get("budget", 0) or 0),
         travel_style=str(request_data.get("travelStyle", "") or "").strip(),
         transport_needs=str(request_data.get("transportNeeds", "") or "").strip(),
         route_needs=str(request_data.get("routeNeeds", "") or "").strip(),
@@ -539,14 +483,14 @@ def maps_search_url(query: str) -> str:
 
 def build_day_label(index: int, travel_dates: str) -> str:
     if not travel_dates:
-        return f"Day {index + 1}"
+        return f"第 {index + 1} 天"
     normalized = travel_dates.replace("～", "~")
     start_token = normalized.split("~")[0].strip()
     try:
         start_date = datetime.fromisoformat(start_token)
-        return f"Day {index + 1} | {(start_date + timedelta(days=index)).strftime('%Y-%m-%d')}"
+        return f"第 {index + 1} 天｜{(start_date + timedelta(days=index)).strftime('%Y-%m-%d')}"
     except ValueError:
-        return f"Day {index + 1} | {travel_dates}"
+        return f"第 {index + 1} 天｜{travel_dates}"
 
 
 def approximate_distance_meters(left: dict, right: dict) -> float:
@@ -587,50 +531,3 @@ def combine_date_and_clock(day_date: Optional[datetime], value: str) -> datetime
 
 def format_clock(value: datetime) -> str:
     return value.strftime("%H:%M")
-
-
-def compute_place_cost(place: Place, segment_type: str) -> int:
-    if segment_type == "lodging":
-        return int(place.get("estimatedNightlyCost") or 0)
-    if segment_type == "food":
-        return int(place.get("estimatedCost") or 450)
-    return int(place.get("estimatedCost") or 250)
-
-
-def build_budget_plan(profile: PlanningProfile, intercity_transport: dict, lodging_choice: Place) -> BudgetPlan:
-    total_budget = max(int(profile.budget or 0), 0)
-    intercity_budget = int(intercity_transport.get("estimatedRoundTripCost") or 0)
-    nightly_cost = int(lodging_choice.get("estimatedNightlyCost") or 0)
-    lodging_budget = nightly_cost * max(profile.trip_days - 1, 1)
-
-    remainder_after_fixed = max(total_budget - intercity_budget - lodging_budget, 0)
-    reserve_buffer = min(max(int(total_budget * 0.1), 500), remainder_after_fixed)
-    flexible_pool = max(remainder_after_fixed - reserve_buffer, 0)
-
-    local_transport_budget = int(flexible_pool * 0.2)
-    food_budget = int(flexible_pool * 0.45)
-    attraction_budget = max(flexible_pool - local_transport_budget - food_budget, 0)
-    daily_flexible_budget = flexible_pool // max(profile.trip_days, 1)
-    remaining_budget = max(
-        total_budget
-        - intercity_budget
-        - lodging_budget
-        - reserve_buffer
-        - local_transport_budget
-        - food_budget
-        - attraction_budget,
-        0,
-    )
-
-    return BudgetPlan(
-        total_budget=total_budget,
-        intercity_transport_budget=intercity_budget,
-        lodging_budget=lodging_budget,
-        local_transport_budget=local_transport_budget,
-        food_budget=food_budget,
-        attraction_budget=attraction_budget,
-        reserve_buffer=reserve_buffer,
-        daily_flexible_budget=daily_flexible_budget,
-        remaining_budget=remaining_budget,
-        estimated=True,
-    )

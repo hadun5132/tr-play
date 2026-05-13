@@ -1,21 +1,68 @@
-# Real Search Travel Planner
+# 旅程編排室
 
-這個專案是一個 `FastAPI + HTML/JavaScript` 的旅遊規劃範例，會同時產生兩種結果：
+以 `FastAPI + 單一 HTML` 建成的旅遊規劃工具。系統會先產出推薦方案，再生成一個經過雙模型討論的備選方案，最後只從時間、地點與動線三個角度幫你比較差異。
 
-- `singlePlan`：單一路徑規劃
-- `multiPlan`：多階段、多角色分工規劃
+目前版本的重點是：
+- 不再計算預算與花費，專注在行程合理性。
+- 每天至少安排午餐與晚餐。
+- 備選方案會更積極修正太滿、太趕、太晚回住宿的問題。
+- 美食地圖至少整理 15 間餐廳，並支援分類篩選。
 
-兩種結果都會回傳給前端，方便直接比較規劃策略差異。
+## 快速開始
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app:app --reload
+```
+
+啟動後開啟：
+
+- [http://127.0.0.1:8000](http://127.0.0.1:8000)
+
+## 必要環境變數
+
+在專案根目錄建立 `.env`：
+
+```env
+OPENAI_API_KEY=your_openai_api_key
+SERPAPI_API_KEY=your_serpapi_api_key
+GOOGLE_MAPS_API_KEY=your_google_maps_api_key
+```
+
+- `OPENAI_API_KEY`
+  用於行程摘要、策略生成與備選方案討論。
+- `SERPAPI_API_KEY`
+  用於補充住宿、景點、餐廳的網頁摘要。
+- `GOOGLE_MAPS_API_KEY`
+  用於 Places 與 Routes，提供地點與交通時間資料。
+
+## 使用方式
+
+1. 在首頁輸入出發地、目的地、日期、風格、交通偏好、必去與必吃。
+2. 系統會自動換算旅遊天數。
+3. 送出後會看到：
+   - 推薦方案
+   - 備選方案
+   - 差異比較
+4. 每個方案都包含：
+   - 行程總覽
+   - 交通住宿
+   - 每日時間軸
+   - 美食地圖
+   - 行前準備
 
 ## 專案結構
 
 ```text
 baseline/
 |-- app.py
+|-- index.html
 |-- single_planner.py
 |-- multi_planner.py
 |-- search_providers.py
-|-- index.html
 |-- travel_planner/
 |   |-- __init__.py
 |   |-- planning_models.py
@@ -31,67 +78,39 @@ baseline/
 `-- README.md
 ```
 
-## 分層說明
+## 核心模組
 
 - [app.py](/C:/Users/zoech/Downloads/baseline/app.py)
-  API 入口，負責接 request、呼叫 single / multi planner、回傳合併結果。
-- [single_planner.py](/C:/Users/zoech/Downloads/baseline/single_planner.py)
-  單 agent 高階入口，適合之後接單一路徑的 LLM 或 prompt 流程。
-- [multi_planner.py](/C:/Users/zoech/Downloads/baseline/multi_planner.py)
-  多 agent 高階入口，適合之後接多角色、多階段的 LLM 或 agent 流程。
+  API 入口，整合單方案、多方案與比較結果。
+- [index.html](/C:/Users/zoech/Downloads/baseline/index.html)
+  單一前端檔案，使用 Tailwind CSS、原生 JavaScript 與 Chart.js。
 - [travel_planner/planner_service.py](/C:/Users/zoech/Downloads/baseline/travel_planner/planner_service.py)
-  single / multi 的主要 orchestration 邏輯。
-- [travel_planner/place_selection.py](/C:/Users/zoech/Downloads/baseline/travel_planner/place_selection.py)
-  搜尋結果去重、排序、挑選候選地點。
+  旅遊規劃 orchestration，負責 single / multi 兩條主流程。
 - [travel_planner/itinerary_builder.py](/C:/Users/zoech/Downloads/baseline/travel_planner/itinerary_builder.py)
-  行程分日、交通解析、修復不合理行程。
+  負責把景點與餐食分散到每天，控制每天的密度、午晚餐與回住宿時間。
 - [travel_planner/itinerary_validator.py](/C:/Users/zoech/Downloads/baseline/travel_planner/itinerary_validator.py)
-  檢查重複景點、過長移動、fallback 交通與折返路線。
+  負責檢查太晚、太遠、太散、太滿等問題。
+- [travel_planner/place_selection.py](/C:/Users/zoech/Downloads/baseline/travel_planner/place_selection.py)
+  負責住宿、景點與餐廳候選資料的搜尋、去重與排序。
 - [travel_planner/plan_comparison.py](/C:/Users/zoech/Downloads/baseline/travel_planner/plan_comparison.py)
-  比較 single / multi 的證據量、活動密度、警告數等差異。
-- [search_providers.py](/C:/Users/zoech/Downloads/baseline/search_providers.py)
-  外部搜尋、地點、路線 API 的 adapter。
+  負責把推薦方案與備選方案轉成可比較的摘要資料。
 
-## 執行需求
+## API
 
-- Python 3.9+
-- `.env` 中的 API keys
+### `GET /api/health`
 
-## 安裝
+回傳服務狀態。
 
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
+### `POST /api/plan`
 
-## 環境變數
+回傳四個主要欄位：
 
-建立 `.env`：
+- `singlePlan`
+- `multiPlan`
+- `comparisonSummary`
+- `searchMeta`
 
-```env
-OPENAI_API_KEY=your_openai_api_key
-SERPAPI_API_KEY=your_serpapi_api_key
-GOOGLE_MAPS_API_KEY=your_google_maps_api_key
-```
-
-- `OPENAI_API_KEY`
-  目前可保留給之後串接 LLM 用。
-- `SERPAPI_API_KEY`
-  用於網頁搜尋摘要。
-- `GOOGLE_MAPS_API_KEY`
-  用於 `Places API (New)` 與 `Routes API`。
-
-## 啟動
-
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn app:app --reload
-```
-
-啟動後可開啟：
-
-- [http://127.0.0.1:8000](http://127.0.0.1:8000)
+其中 `searchMeta` 仍保留 trace 檔路徑，方便開發者從檔案檢查規劃過程，但不會直接顯示在前端。
 
 ## 測試
 
@@ -99,27 +118,10 @@ GOOGLE_MAPS_API_KEY=your_google_maps_api_key
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-## API
+## 開發說明
 
-### `GET /api/health`
-
-確認服務是否存活。
-
-### `POST /api/plan`
-
-回傳：
-
-- `singlePlan`
-- `multiPlan`
-- `comparisonSummary`
-- `searchMeta`
-
-## 目前的精簡方向
-
-這個版本已經移除舊的相容層檔案，保留：
-
-- `single_planner.py`
-- `multi_planner.py`
-- `travel_planner/`
-
-這樣之後如果要把 LLM 規劃能力接進來，可以直接在 `single_planner.py` 和 `multi_planner.py` 擴充，不需要把 LLM 流程混進底層排程模組。
+- 這個專案前端固定使用單一 HTML 檔。
+- 互動邏輯使用原生 JavaScript。
+- 圖表使用 Chart.js。
+- 行程規劃只看時間、地點與動線，不再把金額作為核心約束。
+- 開發者追查規劃過程時，請直接查看 `traceFile` 指向的 `.jsonl` 檔案。
