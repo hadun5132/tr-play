@@ -1,5 +1,9 @@
+import json
+import os
 from pathlib import Path
 from typing import Any, Dict
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -59,6 +63,17 @@ def health_check() -> dict:
     return {"status": "ok", "mode": "ai-core-planner"}
 
 
+@app.get("/api/debug/providers")
+def debug_providers() -> dict:
+    return {
+        "providers": {
+            "openai": probe_openai(),
+            "serpapi": probe_serpapi(),
+            "googleMaps": probe_google_maps(),
+        }
+    }
+
+
 @app.post("/api/plan", response_model=PlanResponse)
 def generate_plan(payload: TravelRequest):
     request_data = payload.model_dump() if hasattr(payload, "model_dump") else payload.dict()
@@ -113,6 +128,70 @@ def merge_search_meta(single_meta: Dict[str, Any], multi_meta: Dict[str, Any]) -
         "fallbackTriggered": bool(single_meta.get("fallbackTriggered") or multi_meta.get("fallbackTriggered")),
         "repairApplied": bool(single_meta.get("repairApplied") or multi_meta.get("repairApplied")),
     }
+
+
+def probe_openai() -> dict:
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        return {"ok": False, "status": "missing", "message": "OPENAI_API_KEY 未設定"}
+    request = Request(
+        "https://api.openai.com/v1/models",
+        headers={"Authorization": f"Bearer {api_key}"},
+    )
+    return run_probe("openai", request, success_parser=lambda payload: f"models={len(payload.get('data', []))}")
+
+
+def probe_serpapi() -> dict:
+    api_key = os.getenv("SERPAPI_API_KEY", "").strip()
+    if not api_key:
+        return {"ok": False, "status": "missing", "message": "SERPAPI_API_KEY 未設定"}
+    request = Request(
+        f"https://serpapi.com/search.json?engine=google&q=Taipei&api_key={api_key}&num=1&hl=zh-tw"
+    )
+    return run_probe(
+        "serpapi",
+        request,
+        success_parser=lambda payload: payload.get("error") or f"organic_results={len(payload.get('organic_results', []))}",
+        error_from_payload=True,
+    )
+
+
+def probe_google_maps() -> dict:
+    api_key = os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
+    if not api_key:
+        return {"ok": False, "status": "missing", "message": "GOOGLE_MAPS_API_KEY 未設定"}
+    body = json.dumps(
+        {"textQuery": "Taipei Main Station", "maxResultCount": 1, "languageCode": "zh-TW"}
+    ).encode("utf-8")
+    request = Request(
+        "https://places.googleapis.com/v1/places:searchText",
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": api_key,
+            "X-Goog-FieldMask": "places.id,places.displayName,places.googleMapsUri",
+        },
+    )
+    return run_probe("google_maps", request, success_parser=lambda payload: f"places={len(payload.get('places', []))}")
+
+
+def run_probe(name: str, request: Request, *, success_parser, error_from_payload: bool = False) -> dict:
+    try:
+        with urlopen(request, timeout=20) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+            detail = success_parser(payload)
+            if error_from_payload and payload.get("error"):
+                return {"ok": False, "status": response.status, "message": str(detail)}
+            return {"ok": True, "status": response.status, "message": str(detail)}
+    except HTTPError as error:
+        try:
+            detail = error.read().decode("utf-8")
+        except Exception:
+            detail = str(error)
+        return {"ok": False, "status": error.code, "message": detail}
+    except URLError as error:
+        return {"ok": False, "status": "network_error", "message": str(error.reason)}
 
 
 if __name__ == "__main__":

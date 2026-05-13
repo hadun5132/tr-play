@@ -53,6 +53,22 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertIn("planRationale", payload["singlePlan"])
         self.assertIn("traceFiles", payload["searchMeta"])
 
+    def test_debug_providers_endpoint_returns_probe_payload(self):
+        client = TestClient(app)
+        mocked = {"ok": True, "status": 200, "message": "ok"}
+
+        with patch("app.probe_openai", return_value=mocked), patch(
+            "app.probe_serpapi", return_value=mocked
+        ), patch("app.probe_google_maps", return_value=mocked):
+            response = client.get("/api/debug/providers")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn("providers", payload)
+        self.assertEqual(payload["providers"]["openai"]["status"], 200)
+        self.assertEqual(payload["providers"]["serpapi"]["status"], 200)
+        self.assertEqual(payload["providers"]["googleMaps"]["status"], 200)
+
 
 if __name__ == "__main__":
     unittest.main()
