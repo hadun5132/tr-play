@@ -9,13 +9,17 @@ from app import app
 class AppIntegrationTests(unittest.TestCase):
     def test_plan_endpoint_keeps_response_shape_with_new_fields(self):
         mock_plan = {
-            "overview": {"budget": 1000},
+            "overview": {"budget": 1000, "headline": "AI Recommended Plan"},
             "intercityTransport": {"recommendedMode": "Transit", "estimatedRoundTripCost": 900},
             "budgetPlan": {"dailyFlexibleBudget": 250},
             "days": [{"dateLabel": "Day 1", "focus": "A", "items": [], "categorySpend": {}}],
             "transportComparison": [],
             "sourceEvidence": {"lodging": [], "attractions": [], "food": []},
             "agentReports": [],
+            "planRationale": ["reason"],
+            "unresolvedItems": [],
+            "flightSegments": [],
+            "feasibilityChecks": {"passed": True},
         }
         mock_meta = {
             "queriedAt": "2026-01-01T00:00:00Z",
@@ -25,6 +29,12 @@ class AppIntegrationTests(unittest.TestCase):
             "llmUsed": False,
             "strategyPromptVersion": "strategy-v1",
             "fallbackTriggered": True,
+            "planningLogSummary": ["summary"],
+            "decisionTraceId": "trace-1",
+            "discussionRounds": [],
+            "repairApplied": False,
+            "evidenceStats": {},
+            "apiStatusSummary": {},
         }
         client = TestClient(app)
 
@@ -45,6 +55,8 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertIn("intercityTransport", payload["singlePlan"])
         self.assertIn("budgetPlan", payload["singlePlan"])
         self.assertIn("llmUsed", payload["searchMeta"])
+        self.assertIn("planRationale", payload["singlePlan"])
+        self.assertIn("decisionTraceId", payload["searchMeta"])
 
 
 if __name__ == "__main__":

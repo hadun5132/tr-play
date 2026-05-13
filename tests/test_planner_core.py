@@ -488,8 +488,10 @@ class PlannerCoreTests(unittest.TestCase):
                 self.assertTrue(any(event["step"] == "provider_summary" for event in events))
                 self.assertIn("profile_built", {event["step"] for event in events})
                 self.assertEqual(meta["runId"], events[0]["runId"])
-                self.assertTrue(all(event["traceSchemaVersion"] == "2" for event in events))
-                self.assertEqual(plan["overview"]["headline"], "Single Planner")
+                self.assertTrue(all(event["traceSchemaVersion"] == "3" for event in events))
+                self.assertEqual(plan["overview"]["headline"], "AI Recommended Plan")
+                self.assertIn("planRationale", plan)
+                self.assertIn("decisionTraceId", meta)
 
 
 if __name__ == "__main__":

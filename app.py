@@ -44,7 +44,7 @@ class PlanResponse(BaseModel):
     searchMeta: Dict[str, Any]
 
 
-app = FastAPI(title="Real Travel Planner API", version="4.0.0")
+app = FastAPI(title="Real Travel Planner API", version="5.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 INDEX_FILE = Path(__file__).with_name("index.html")
@@ -57,7 +57,7 @@ def read_index() -> FileResponse:
 
 @app.get("/api/health")
 def health_check() -> dict:
-    return {"status": "ok", "mode": "real-search"}
+    return {"status": "ok", "mode": "ai-core-planner"}
 
 
 @app.post("/api/plan", response_model=PlanResponse)
@@ -112,6 +112,18 @@ def merge_search_meta(single_meta: Dict[str, Any], multi_meta: Dict[str, Any]) -
         "llmUsed": bool(single_meta.get("llmUsed") or multi_meta.get("llmUsed")),
         "strategyPromptVersion": multi_meta.get("strategyPromptVersion") or single_meta.get("strategyPromptVersion"),
         "fallbackTriggered": bool(single_meta.get("fallbackTriggered") or multi_meta.get("fallbackTriggered")),
+        "planningLogSummary": list(single_meta.get("planningLogSummary", [])) + list(multi_meta.get("planningLogSummary", [])),
+        "decisionTraceId": multi_meta.get("decisionTraceId") or single_meta.get("decisionTraceId"),
+        "discussionRounds": list(multi_meta.get("discussionRounds", [])),
+        "repairApplied": bool(single_meta.get("repairApplied") or multi_meta.get("repairApplied")),
+        "evidenceStats": {
+            "single": single_meta.get("evidenceStats", {}),
+            "multi": multi_meta.get("evidenceStats", {}),
+        },
+        "apiStatusSummary": {
+            "single": single_meta.get("apiStatusSummary", {}),
+            "multi": multi_meta.get("apiStatusSummary", {}),
+        },
     }
 
 

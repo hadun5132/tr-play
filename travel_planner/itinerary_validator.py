@@ -11,7 +11,9 @@ from .planning_models import ValidationIssue, combine_date_and_clock
 MAX_TRANSIT_MINUTES = 75
 MAX_WALK_MINUTES = 30
 MAX_DRIVE_MINUTES = 60
-MAX_DAY_END_TIME = "21:30"
+MAX_DAY_END_TIME = "21:00"
+MAX_BASE_DISTANCE_METERS = 18000
+MAX_DAY_STOPS = 5
 MEAL_DISTANCE_WARNING_METERS = 3500
 
 
@@ -25,6 +27,8 @@ def validate_itinerary_days(days: List[dict]) -> List[ValidationIssue]:
     issues.extend(_find_budget_problems(days))
     issues.extend(_find_remote_meals(days))
     issues.extend(_find_return_transport_gaps(days))
+    issues.extend(_find_overpacked_days(days))
+    issues.extend(_find_scattered_days(days))
     return issues
 
 
@@ -206,6 +210,42 @@ def _find_return_transport_gaps(days: Iterable[dict]) -> List[ValidationIssue]:
                 day_index=last_day_index,
             )
         )
+    return issues
+
+
+def _find_overpacked_days(days: Iterable[dict]) -> List[ValidationIssue]:
+    issues: List[ValidationIssue] = []
+    for day_index, day in enumerate(days):
+        visit_count = sum(1 for item in day.get("items", []) if item.get("segmentType") in {"food", "attraction"})
+        if visit_count > MAX_DAY_STOPS:
+            issues.append(
+                ValidationIssue(
+                    code="day_overpacked",
+                    severity="warning",
+                    message=f"{day.get('dateLabel', f'Day {day_index + 1}')} is carrying too many stops.",
+                    day_index=day_index,
+                )
+            )
+    return issues
+
+
+def _find_scattered_days(days: Iterable[dict]) -> List[ValidationIssue]:
+    issues: List[ValidationIssue] = []
+    for day_index, day in enumerate(days):
+        distances = [
+            int(item.get("distanceFromBaseMeters") or 0)
+            for item in day.get("items", [])
+            if item.get("segmentType") in {"food", "attraction"}
+        ]
+        if distances and max(distances) > MAX_BASE_DISTANCE_METERS:
+            issues.append(
+                ValidationIssue(
+                    code="day_too_scattered",
+                    severity="warning",
+                    message="The day spreads too far from the lodging base and may feel tiring.",
+                    day_index=day_index,
+                )
+            )
     return issues
 
 

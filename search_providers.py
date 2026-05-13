@@ -235,7 +235,7 @@ class OpenAIStrategyProvider:
         self.api_key = self.api_key or _optional_env("OPENAI_API_KEY")
         self.enabled = bool(self.api_key)
 
-    def plan_strategy(self, profile_payload: dict) -> dict:
+    def _invoke_json(self, *, system_prompt: str, payload: dict) -> dict:
         if not self.enabled:
             raise ProviderFailure("openai_strategy", "missing_config", "Missing OPENAI_API_KEY")
         try:
@@ -244,18 +244,11 @@ class OpenAIStrategyProvider:
             raise ProviderFailure("openai_strategy", "provider_error", f"LLM import failed: {error}") from error
 
         llm = ChatOpenAI(model=self.model, api_key=self.api_key, temperature=0)
-        prompt = (
-            "You are a travel planning strategy assistant. "
-            "Return strict JSON with keys: searchTopics, excludeTerms, transportStrategy, "
-            "lodgingAreaHint, budgetFocus, searchKeywords, reasoning. "
-            "searchKeywords must contain arrays for lodging, attractions, food, transport. "
-            "Keep outputs concise and practical."
-        )
         try:
             message = llm.invoke(
                 [
-                    ("system", prompt),
-                    ("human", json.dumps(profile_payload, ensure_ascii=False)),
+                    ("system", system_prompt),
+                    ("human", json.dumps(payload, ensure_ascii=False)),
                 ]
             )
         except Exception as error:  # pragma: no cover
@@ -268,6 +261,37 @@ class OpenAIStrategyProvider:
             return json.loads(content)
         except Exception as error:
             raise ProviderFailure("openai_strategy", "invalid_response", f"LLM returned invalid JSON: {error}") from error
+
+    def plan_strategy(self, profile_payload: dict) -> dict:
+        prompt = (
+            "You are a travel planning strategy assistant. "
+            "Return strict JSON with keys: searchTopics, excludeTerms, transportStrategy, "
+            "lodgingAreaHint, budgetFocus, searchKeywords, reasoning. "
+            "searchKeywords must contain arrays for lodging, attractions, food, transport. "
+            "Keep outputs concise and practical."
+        )
+        return self._invoke_json(system_prompt=prompt, payload=profile_payload)
+
+    def build_brief(self, profile_payload: dict) -> dict:
+        prompt = (
+            "You are a travel planner that prepares a concise planning brief before itinerary generation. "
+            "Return strict JSON with keys: summary, planningStyle, pacing, nightlyReturnBy, budgetingMode, "
+            "candidateHints, reasoning. candidateHints must contain arrays for lodging, attractions, food, transport. "
+            "The brief should prefer realistic schedules and human-like routing."
+        )
+        return self._invoke_json(system_prompt=prompt, payload=profile_payload)
+
+    def discuss_alternative(self, *, base_plan: dict, profile_payload: dict) -> dict:
+        prompt = (
+            "You are simulating a two-voice itinerary discussion. "
+            "Return strict JSON with keys: rounds, alternativeStyle, budgetAdjustment, paceAdjustment, "
+            "foodEmphasis, neighborhoodPreference, summary, rationale. "
+            "rounds must be an array of objects with keys role, stance, summary, decisions."
+        )
+        return self._invoke_json(
+            system_prompt=prompt,
+            payload={"profile": profile_payload, "basePlan": base_plan},
+        )
 
 
 @dataclass

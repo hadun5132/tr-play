@@ -20,7 +20,10 @@ from .place_selection import (
 )
 from .planning_models import (
     BudgetPlan,
+    DiscussionRound,
+    FlightSegment,
     Place,
+    PlanningBrief,
     PlanningFailure,
     PlanningProfile,
     SearchSession,
@@ -40,8 +43,14 @@ def single_agent_plan(request_data: dict, registry) -> Tuple[dict, dict]:
     try:
         profile = build_request_profile(request_data)
         session.step("profile_built", origin=profile.origin, destination=profile.destination, tripDays=profile.trip_days)
+        brief = run_brief_agent(profile, session)
         strategy = run_strategy_agent(profile, session)
-        session.step("strategy_completed", usedLlm=strategy.used_llm, fallbackTriggered=strategy.fallback_triggered)
+        session.step(
+            "strategy_completed",
+            usedLlm=strategy.used_llm,
+            fallbackTriggered=strategy.fallback_triggered,
+            summary=f"Single-plan brief ready with return-by target {brief.nightly_return_by}.",
+        )
         lodging_candidates = run_lodging_agent(profile, session, strategy)
         session.step("lodging_candidates_selected", count=len(lodging_candidates))
         attraction_candidates = run_attraction_agent(profile, session, strategy)
@@ -63,6 +72,8 @@ def single_agent_plan(request_data: dict, registry) -> Tuple[dict, dict]:
             last_day_end_time=intercity_transport["lastDayLatestDepartureTime"],
         )
         session.step("itinerary_built", dayCount=len(days))
+        if collect_revision_notes(days, intercity_transport):
+            session.record_repair("Single-plan validator or intercity fallback adjustments were applied.")
         plan = build_plan_payload(
             mode="single",
             profile=profile,
@@ -80,15 +91,25 @@ def single_agent_plan(request_data: dict, registry) -> Tuple[dict, dict]:
             ),
             agent_reports=[
                 {
-                    "agent": "single_planner",
-                    "focus": "Single-pass plan with budget-aware and transport-aware ordering.",
+                    "agent": "single_llm",
+                    "focus": "Generate the main itinerary, then repair it with real evidence and validator feedback.",
                     "selected": [lodging_candidates[0]["name"], attraction_candidates[0]["name"], food_candidates[0]["name"]],
                     "warnings": [],
-                    "revisions": [],
-                    "reasoning": strategy.reasoning,
-                    "scoreBreakdown": {"llmUsed": strategy.used_llm, "fallback": strategy.fallback_triggered},
+                    "revisions": collect_revision_notes(days, intercity_transport),
+                    "reasoning": brief.reasoning,
+                    "scoreBreakdown": {
+                        "llmUsed": strategy.used_llm,
+                        "fallback": strategy.fallback_triggered,
+                        "nightlyReturnBy": brief.nightly_return_by,
+                    },
                 }
             ],
+            brief=brief,
+            rationale_lines=build_single_plan_rationale(brief, strategy, intercity_transport, days),
+            unresolved_items=build_unresolved_items(intercity_transport, days),
+            flight_segments=build_flight_segments(intercity_transport),
+            discussion_summary=[],
+            differences_from_single=[],
         )
         session.step("plan_payload_built", overviewHeadline=plan["overview"]["headline"])
         session.finish("ok", dayCount=len(days))
@@ -106,8 +127,16 @@ def multi_agent_plan(request_data: dict, registry) -> Tuple[dict, dict]:
     try:
         profile = build_request_profile(request_data)
         session.step("profile_built", origin=profile.origin, destination=profile.destination, tripDays=profile.trip_days)
+        brief = run_brief_agent(profile, session)
         strategy = run_strategy_agent(profile, session)
-        session.step("strategy_completed", usedLlm=strategy.used_llm, fallbackTriggered=strategy.fallback_triggered)
+        session.step(
+            "strategy_completed",
+            usedLlm=strategy.used_llm,
+            fallbackTriggered=strategy.fallback_triggered,
+            summary="Generated the base planning direction before the two-voice review.",
+        )
+        base_plan, _ = single_agent_plan(request_data, registry)
+        discussion = run_discussion_agent(profile, session, base_plan)
         intercity_transport = run_intercity_transport_agent(profile, session)
         session.step("intercity_transport_selected", mode=intercity_transport["recommendedMode"])
         lodging_candidates = run_lodging_agent(profile, session, strategy)
@@ -130,8 +159,11 @@ def multi_agent_plan(request_data: dict, registry) -> Tuple[dict, dict]:
             attraction_candidates=attraction_candidates,
             food_candidates=food_candidates,
             transport_report=transport_report,
+            plan_variant=discussion.get("paceAdjustment", "balanced"),
         )
         session.step("coordination_completed", revisionCount=len(coordinator_report.get("revisions", [])))
+        if coordinator_report.get("revisions") or build_unresolved_items(intercity_transport, days):
+            session.record_repair("Multi-plan review changed the itinerary after the discussion pass.")
 
         plan = build_plan_payload(
             mode="multi",
@@ -145,13 +177,20 @@ def multi_agent_plan(request_data: dict, registry) -> Tuple[dict, dict]:
             days=days,
             transport_rows=transport_rows,
             agent_reports=[
-                build_agent_report("strategy_agent", "Front-load query guidance, exclusions, and budget focus.", [], strategy),
+                build_agent_report("planner_llm", "Keep the itinerary feeling cohesive, local, and worth the trip.", [], strategy),
+                build_agent_report("critic_llm", "Challenge late returns, awkward routes, and over-spending before finalizing.", [], strategy),
                 build_agent_report("lodging_agent", "Select transit-friendly and budget-fit lodging.", lodging_candidates, strategy),
                 build_agent_report("attraction_agent", "Gather attraction candidates shaped by preference and transport.", attraction_candidates, strategy),
                 build_agent_report("food_agent", "Gather meal candidates near the attraction clusters.", food_candidates, strategy),
                 transport_report,
                 coordinator_report,
             ],
+            brief=brief,
+            rationale_lines=build_multi_plan_rationale(brief, discussion, coordinator_report, days),
+            unresolved_items=build_unresolved_items(intercity_transport, days),
+            flight_segments=build_flight_segments(intercity_transport),
+            discussion_summary=[round_item["summary"] for round_item in discussion.get("rounds", [])],
+            differences_from_single=build_differences_from_single(base_plan, discussion, budget_plan, chosen_lodging, chosen_foods),
         )
         session.step("plan_payload_built", overviewHeadline=plan["overview"]["headline"])
         session.finish("ok", dayCount=len(days))
@@ -164,14 +203,8 @@ def multi_agent_plan(request_data: dict, registry) -> Tuple[dict, dict]:
         raise
 
 
-def run_strategy_agent(profile: PlanningProfile, session: SearchSession) -> StrategyGuidance:
-    fallback = build_default_strategy(profile)
-    llm_provider = getattr(session.registry, "llm", None)
-    if llm_provider is None or not getattr(llm_provider, "enabled", False):
-        session.record_strategy(fallback)
-        return fallback
-
-    profile_payload = {
+def profile_payload_from_profile(profile: PlanningProfile) -> dict:
+    return {
         "origin": profile.origin,
         "destination": profile.destination,
         "tripDays": profile.trip_days,
@@ -182,7 +215,62 @@ def run_strategy_agent(profile: PlanningProfile, session: SearchSession) -> Stra
         "mustEat": profile.must_eat,
         "pacePreference": profile.pace_preference,
         "companions": profile.companions,
+        "stayNeeds": profile.stay_needs,
     }
+
+
+def run_brief_agent(profile: PlanningProfile, session: SearchSession) -> PlanningBrief:
+    hints = {
+        "lodging": [f"{profile.destination} transit-friendly stay", profile.stay_needs or f"{profile.destination} central hotel"],
+        "attractions": profile.must_visit or [f"{profile.destination} highlights"],
+        "food": profile.must_eat or [f"{profile.destination} local food"],
+        "transport": [profile.transport_needs or f"{profile.destination} public transit"],
+    }
+    fallback = PlanningBrief(
+        summary=f"{profile.trip_days}-day plan for {profile.destination} with a realistic nightly return target.",
+        planning_style=profile.travel_style or "balanced",
+        pacing=profile.pace_preference or "balanced",
+        nightly_return_by="21:00" if profile.pace_preference != "dense" else "21:30",
+        budgeting_mode="protect lodging and transport first",
+        candidate_hints=hints,
+        reasoning="Fallback brief keeps the trip human-scale, centered around one lodging base and sensible day endings.",
+    )
+    llm_provider = getattr(session.registry, "llm", None)
+    if llm_provider is None or not getattr(llm_provider, "enabled", False) or not hasattr(llm_provider, "build_brief"):
+        session.record_brief(fallback)
+        return fallback
+    try:
+        raw = llm_provider.build_brief(profile_payload_from_profile(profile))
+        brief = PlanningBrief(
+            summary=str(raw.get("summary") or fallback.summary),
+            planning_style=str(raw.get("planningStyle") or fallback.planning_style),
+            pacing=str(raw.get("pacing") or fallback.pacing),
+            nightly_return_by=str(raw.get("nightlyReturnBy") or fallback.nightly_return_by),
+            budgeting_mode=str(raw.get("budgetingMode") or fallback.budgeting_mode),
+            candidate_hints={
+                "lodging": list((raw.get("candidateHints") or {}).get("lodging") or fallback.candidate_hints["lodging"]),
+                "attractions": list((raw.get("candidateHints") or {}).get("attractions") or fallback.candidate_hints["attractions"]),
+                "food": list((raw.get("candidateHints") or {}).get("food") or fallback.candidate_hints["food"]),
+                "transport": list((raw.get("candidateHints") or {}).get("transport") or fallback.candidate_hints["transport"]),
+            },
+            reasoning=str(raw.get("reasoning") or fallback.reasoning),
+        )
+        session.record_brief(brief)
+        return brief
+    except ProviderFailure as failure:
+        session.record_error(failure)
+        session.record_brief(fallback)
+        return fallback
+
+
+def run_strategy_agent(profile: PlanningProfile, session: SearchSession) -> StrategyGuidance:
+    fallback = build_default_strategy(profile)
+    llm_provider = getattr(session.registry, "llm", None)
+    if llm_provider is None or not getattr(llm_provider, "enabled", False):
+        session.record_strategy(fallback)
+        return fallback
+
+    profile_payload = profile_payload_from_profile(profile)
     try:
         raw = llm_provider.plan_strategy(profile_payload)
         strategy = StrategyGuidance(
@@ -286,6 +374,77 @@ def run_food_agent(profile: PlanningProfile, session: SearchSession, strategy: S
         top_foods[index]["estimatedCost"] = int(place.get("estimatedCost") or (450 + index * 80))
         top_foods[index]["signatureDish"] = place.get("reviewSummary") or "Local specialty."
     return top_foods
+
+
+def run_discussion_agent(profile: PlanningProfile, session: SearchSession, base_plan: dict) -> dict:
+    fallback_rounds = [
+        DiscussionRound(
+            role="planner_llm",
+            stance="preserve_trip_feel",
+            summary="Keep one strong lodging base and avoid eroding the emotional highlights of the trip.",
+            decisions=["Maintain a cohesive area focus", "Keep one signature meal each day"],
+        ),
+        DiscussionRound(
+            role="critic_llm",
+            stance="challenge_friction",
+            summary="Trim late returns, expensive detours, and awkward zig-zag routing before presenting the alternative.",
+            decisions=["Prefer earlier lodging returns", "Reduce route zig-zags and over-budget segments"],
+        ),
+    ]
+    llm_provider = getattr(session.registry, "llm", None)
+    if llm_provider is None or not getattr(llm_provider, "enabled", False) or not hasattr(llm_provider, "discuss_alternative"):
+        for round_item in fallback_rounds:
+            session.record_discussion_round(round_item)
+        return {
+            "rounds": [item.to_payload() for item in fallback_rounds],
+            "alternativeStyle": "comfort-first",
+            "budgetAdjustment": "slightly cheaper meals and tighter local transport",
+            "paceAdjustment": "slow",
+            "foodEmphasis": "local staples over hype queues",
+            "neighborhoodPreference": profile.destination,
+            "summary": "The alternative option slows the pace down and removes avoidable friction.",
+            "rationale": "Use the base itinerary as a draft, then sand off the sharp edges.",
+        }
+    try:
+        raw = llm_provider.discuss_alternative(base_plan=base_plan, profile_payload=profile_payload_from_profile(profile))
+        rounds = []
+        for item in raw.get("rounds") or []:
+            round_item = DiscussionRound(
+                role=str(item.get("role") or "planner_llm"),
+                stance=str(item.get("stance") or "review"),
+                summary=str(item.get("summary") or ""),
+                decisions=[str(decision) for decision in item.get("decisions") or []],
+            )
+            rounds.append(round_item)
+            session.record_discussion_round(round_item)
+        if not rounds:
+            for round_item in fallback_rounds:
+                session.record_discussion_round(round_item)
+            rounds = fallback_rounds
+        return {
+            "rounds": [item.to_payload() for item in rounds],
+            "alternativeStyle": str(raw.get("alternativeStyle") or "comfort-first"),
+            "budgetAdjustment": str(raw.get("budgetAdjustment") or "slightly cheaper meals and smoother transport"),
+            "paceAdjustment": str(raw.get("paceAdjustment") or "slow"),
+            "foodEmphasis": str(raw.get("foodEmphasis") or "local staples"),
+            "neighborhoodPreference": str(raw.get("neighborhoodPreference") or profile.destination),
+            "summary": str(raw.get("summary") or "The second option emphasizes smoother pacing."),
+            "rationale": str(raw.get("rationale") or "The reviewer pass pulled the trip toward a more human rhythm."),
+        }
+    except ProviderFailure as failure:
+        session.record_error(failure)
+        for round_item in fallback_rounds:
+            session.record_discussion_round(round_item)
+        return {
+            "rounds": [item.to_payload() for item in fallback_rounds],
+            "alternativeStyle": "comfort-first",
+            "budgetAdjustment": "slightly cheaper meals and tighter local transport",
+            "paceAdjustment": "slow",
+            "foodEmphasis": "local staples over hype queues",
+            "neighborhoodPreference": profile.destination,
+            "summary": "The alternative option slows the pace down and removes avoidable friction.",
+            "rationale": "Use the base itinerary as a draft, then sand off the sharp edges.",
+        }
 
 
 def run_intercity_transport_agent(profile: PlanningProfile, session: SearchSession) -> dict:
@@ -396,6 +555,7 @@ def build_intercity_fallback_payload(
         "firstDayAvailableStartTime": "09:00",
         "lastDayLatestDepartureTime": "18:00",
         "estimatedRoundTripCost": estimated_round_trip_cost,
+        "estimatedFareRange": f"{max(estimated_round_trip_cost - 2000, 0)}-{estimated_round_trip_cost + 3000}",
         "costEstimated": True,
         "estimatedCostSource": "distance_heuristic",
         "unresolved": True,
@@ -489,6 +649,7 @@ def run_coordinator_agent(
     attraction_candidates: List[Place],
     food_candidates: List[Place],
     transport_report: dict,
+    plan_variant: str = "balanced",
 ) -> tuple[dict, List[Place], List[Place], List[Place], BudgetPlan, List[dict]]:
     warnings = transport_report.get("warnings", [])
     filtered_attractions = [deepcopy(place) for place in attraction_candidates]
@@ -496,6 +657,17 @@ def run_coordinator_agent(
     if warnings:
         filtered_attractions = filtered_attractions[: max(profile.trip_days * 2, 4)]
         revisions.append("Trimmed long-route attractions before building the itinerary.")
+    if plan_variant == "slow":
+        filtered_attractions = filtered_attractions[: max(profile.trip_days + 1, 3)]
+        revisions.append("Reduced stop density to keep nightly returns more realistic.")
+    elif plan_variant == "dense":
+        filtered_attractions = filtered_attractions[: max(profile.trip_days * 2, 4)]
+    elif plan_variant == "budget":
+        filtered_attractions = sorted(
+            filtered_attractions,
+            key=lambda place: (int(place.get("estimatedCost") or 250), -float(place.get("rating") or 0)),
+        )[: max(profile.trip_days + 1, 3)]
+        revisions.append("Re-ranked attractions to protect the daily budget.")
     lodging_route_lookup = build_route_minutes_lookup(session, lodging_candidates, filtered_attractions, "TRANSIT")
     chosen_lodging = choose_multi_lodging(
         lodging_candidates,
@@ -580,31 +752,32 @@ def build_overview(
     *,
     profile: PlanningProfile,
     mode: str,
+    brief: PlanningBrief,
     lodging: Place,
     attractions: List[Place],
     foods: List[Place],
     budget_plan: BudgetPlan,
 ) -> dict:
-    headline = "Single Planner" if mode == "single" else "Multi-Agent Planner"
+    headline = "AI Recommended Plan" if mode == "single" else "AI Alternative Plan"
     summary = (
-        f"Plan a {profile.trip_days}-day trip from {profile.origin} to {profile.destination}. "
-        f"Stay near {lodging['name']} and prioritize {attractions[0]['name']} plus {foods[0]['name']}."
+        f"{brief.summary} Stay near {lodging['name']} and anchor the trip around "
+        f"{attractions[0]['name']} plus {foods[0]['name']}."
     )
     highlights = [
+        f"Return-to-lodging target: {brief.nightly_return_by}",
         f"Lodging anchor: {lodging.get('reasonSelected') or lodging['name']}",
-        f"Attraction candidates: {len(attractions)}",
-        f"Food candidates: {len(foods)}",
         f"Daily flexible budget: {budget_plan.daily_flexible_budget} {profile.currency}",
+        f"Planning mode: {brief.planning_style} / {brief.pacing}",
     ]
     return {
         "headline": headline,
         "summary": summary,
         "travelWindow": profile.travel_dates or "unspecified",
-        "style": profile.travel_style or "balanced",
+        "style": brief.planning_style or profile.travel_style or "balanced",
         "budget": profile.budget,
         "highlights": highlights,
         "companions": profile.companions,
-        "pacePreference": profile.pace_preference,
+        "pacePreference": brief.pacing or profile.pace_preference,
     }
 
 
@@ -679,11 +852,102 @@ def build_checklist(profile: PlanningProfile, plan_type: str, budget_plan: Budge
     return checklist
 
 
+def collect_revision_notes(days: List[dict], intercity_transport: dict) -> List[str]:
+    notes = []
+    if intercity_transport.get("recommendedMode") == "flight_provider_required":
+        notes.append("Cross-border travel was preserved with a placeholder flight segment for manual booking.")
+    issue_count = sum(len(day.get("validationIssues", [])) for day in days)
+    if issue_count:
+        notes.append(f"Validator reviewed the itinerary and reported {issue_count} issue(s) for manual review.")
+    return notes
+
+
+def build_unresolved_items(intercity_transport: dict, days: List[dict]) -> List[str]:
+    unresolved = []
+    if intercity_transport.get("unresolved"):
+        unresolved.append("Confirm the flight or long-haul transport booking window manually.")
+    if any(day.get("validationIssues") for day in days):
+        unresolved.append("Review the flagged day-level validation issues before booking.")
+    return unresolved
+
+
+def build_flight_segments(intercity_transport: dict) -> List[dict]:
+    if intercity_transport.get("recommendedMode") != "flight_provider_required":
+        return []
+    segment = FlightSegment(
+        mode="flight",
+        departure_anchor=str(intercity_transport.get("departureAnchor") or intercity_transport.get("from") or ""),
+        arrival_anchor=str(intercity_transport.get("arrivalAnchor") or intercity_transport.get("to") or ""),
+        estimated_fare_range=str(intercity_transport.get("estimatedFareRange") or "TBD"),
+        booking_required=True,
+        notes=str(intercity_transport.get("reason") or ""),
+    )
+    return [segment.to_payload()]
+
+
+def build_feasibility_checks(days: List[dict], intercity_transport: dict, brief: PlanningBrief) -> dict:
+    issues = [issue for day in days for issue in day.get("validationIssues", [])]
+    return {
+        "passed": not any(issue.get("severity") == "error" for issue in issues),
+        "issueCount": len(issues),
+        "nightlyReturnBy": brief.nightly_return_by,
+        "crossBorderRequiresBooking": bool(intercity_transport.get("unresolved")),
+        "issues": issues[:10],
+    }
+
+
+def build_single_plan_rationale(brief: PlanningBrief, strategy: StrategyGuidance, intercity_transport: dict, days: List[dict]) -> List[str]:
+    lines = [
+        brief.reasoning,
+        f"Transport strategy: {strategy.transport_strategy}",
+        f"Budget focus: {strategy.budget_focus}",
+    ]
+    if intercity_transport.get("recommendedMode") == "flight_provider_required":
+        lines.append("The long-haul segment is kept realistic by treating flights as a manual booking step.")
+    if any(day.get("validationIssues") for day in days):
+        lines.append("The itinerary was trimmed to avoid unrealistic late-night returns and budget overruns.")
+    return lines
+
+
+def build_multi_plan_rationale(brief: PlanningBrief, discussion: dict, coordinator_report: dict, days: List[dict]) -> List[str]:
+    lines = [
+        str(discussion.get("summary") or ""),
+        str(discussion.get("rationale") or ""),
+        brief.reasoning,
+    ]
+    lines.extend(coordinator_report.get("revisions", [])[:2])
+    if any(day.get("validationIssues") for day in days):
+        lines.append("The alternative version keeps the route smoother by reacting to validator feedback.")
+    return [line for line in lines if line]
+
+
+def build_differences_from_single(
+    base_plan: dict,
+    discussion: dict,
+    budget_plan: BudgetPlan,
+    chosen_lodging: List[Place],
+    chosen_foods: List[Place],
+) -> List[str]:
+    differences = [
+        f"Style shift: {discussion.get('alternativeStyle') or 'comfort-first'}",
+        f"Pace adjustment: {discussion.get('paceAdjustment') or 'slow'}",
+        f"Budget emphasis: {discussion.get('budgetAdjustment') or 'smoother spending'}",
+        f"Lodging base: {chosen_lodging[0]['name']}",
+        f"Food emphasis: {discussion.get('foodEmphasis') or chosen_foods[0]['name']}",
+        f"Daily flexible budget remains around {budget_plan.daily_flexible_budget}.",
+    ]
+    single_headline = base_plan.get("overview", {}).get("headline")
+    if single_headline:
+        differences.append(f"Compared against: {single_headline}")
+    return differences
+
+
 def build_plan_payload(
     *,
     mode: str,
     profile: PlanningProfile,
     strategy: StrategyGuidance,
+    brief: PlanningBrief,
     intercity_transport: dict,
     budget_plan: BudgetPlan,
     lodging_candidates: List[Place],
@@ -692,6 +956,11 @@ def build_plan_payload(
     transport_rows: List[dict],
     days: List[dict],
     agent_reports: List[dict],
+    rationale_lines: List[str],
+    unresolved_items: List[str],
+    flight_segments: List[dict],
+    discussion_summary: List[str],
+    differences_from_single: List[str],
 ) -> dict:
     chosen_lodging = lodging_candidates[0]
     attractions = attraction_candidates[: max(profile.trip_days * 2, 4)]
@@ -700,6 +969,7 @@ def build_plan_payload(
         "overview": build_overview(
             profile=profile,
             mode=mode,
+            brief=brief,
             lodging=chosen_lodging,
             attractions=attractions,
             foods=foods,
@@ -714,6 +984,13 @@ def build_plan_payload(
         "checklist": build_checklist(profile, mode, budget_plan),
         "agentReports": agent_reports,
         "strategyGuidance": strategy.to_payload(),
+        "planningBrief": brief.to_payload(),
+        "planRationale": rationale_lines,
+        "unresolvedItems": unresolved_items,
+        "flightSegments": flight_segments,
+        "feasibilityChecks": build_feasibility_checks(days, intercity_transport, brief),
+        "discussionSummary": discussion_summary,
+        "differencesFromSingle": differences_from_single,
         "sourceEvidence": {
             "lodging": [minimal_evidence(place) for place in lodging_candidates[:5]],
             "attractions": [minimal_evidence(place) for place in attraction_candidates[:8]],

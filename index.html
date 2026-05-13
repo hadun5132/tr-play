@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>真實搜尋旅遊規劃器</title>
+  <title>AI Travel Planner</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script>
@@ -11,15 +11,16 @@
       theme: {
         extend: {
           colors: {
-            paper: "#f5f1e8",
-            ink: "#1c2f3f",
-            mist: "#d9e5f2",
-            tide: "#5f88b5",
-            ember: "#de8b57",
-            moss: "#7d9877"
+            paper: "#f7f4ee",
+            ink: "#203040",
+            mist: "#eef4f8",
+            tide: "#3f6c92",
+            sand: "#f4e8d7",
+            ember: "#bd6d3d",
+            moss: "#68846b"
           },
           boxShadow: {
-            soft: "0 20px 50px rgba(28, 47, 63, 0.10)"
+            soft: "0 24px 60px rgba(32, 48, 64, 0.08)"
           }
         }
       }
@@ -27,263 +28,196 @@
   </script>
 </head>
 <body class="min-h-screen bg-paper text-ink">
-  <div class="relative overflow-hidden">
-    <div class="absolute inset-x-0 top-0 h-80 bg-gradient-to-br from-white via-[#fcf7ef] to-[#eef5fb]"></div>
-    <div class="absolute -top-12 right-0 h-72 w-72 rounded-full bg-[#ffd4b0]/50 blur-3xl"></div>
-    <div class="absolute top-32 left-0 h-80 w-80 rounded-full bg-[#d2e6f2]/60 blur-3xl"></div>
+  <div class="absolute inset-x-0 top-0 -z-10 h-[420px] bg-gradient-to-br from-white via-[#fffaf2] to-[#ebf4fb]"></div>
 
-    <main class="relative mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <header class="rounded-[28px] border border-white/80 bg-white/85 p-6 shadow-soft backdrop-blur lg:p-8">
-        <p class="text-sm font-semibold uppercase tracking-[0.35em] text-tide">REAL SEARCH TRAVEL PLANNER</p>
-        <h1 class="mt-3 text-4xl font-bold tracking-tight sm:text-5xl">真實搜尋旅遊規劃器</h1>
-        <p class="mt-4 max-w-4xl text-base leading-8 text-slate-600">
-          這個版本不再使用預先做好的假資料。單代理與多代理都會先查詢公開搜尋與地圖資料，再輸出可追溯來源的住宿、景點、餐飲與移動建議。
-        </p>
-        <div class="mt-6 flex flex-wrap gap-3">
-          <span class="rounded-full bg-[#fff2e9] px-4 py-2 text-sm font-semibold text-[#a8562f]">不使用 mock fallback</span>
-          <span class="rounded-full bg-[#eef6fc] px-4 py-2 text-sm font-semibold text-tide">顯示來源與 provider 狀態</span>
-          <span class="rounded-full bg-[#eef7ee] px-4 py-2 text-sm font-semibold text-moss">多 agent 真實分工</span>
-        </div>
-      </header>
-
-      <section class="mt-8 grid gap-6 lg:grid-cols-[1.08fr,0.92fr]">
-        <section class="rounded-[28px] border border-white/80 bg-white p-6 shadow-soft">
-          <div class="flex items-start justify-between gap-4">
-            <div>
-              <p class="text-sm font-semibold uppercase tracking-[0.25em] text-tide">Trip Request</p>
-              <h2 class="mt-2 text-2xl font-bold">輸入真實旅遊需求</h2>
-              <p class="mt-3 text-sm leading-7 text-slate-500">
-                送出後系統會依序進行搜尋、agent 分析與行程整合。如果 API key 未設定或 provider 失敗，畫面會直接顯示錯誤，不再自動補假資料。
-              </p>
-            </label>
-            <div id="apiStatus" class="rounded-full bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-500">檢查 API 中</div>
+  <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+    <section class="rounded-[30px] border border-white/80 bg-white/90 p-6 shadow-soft backdrop-blur lg:p-8">
+      <div class="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+        <div class="max-w-4xl">
+          <p class="text-xs font-semibold uppercase tracking-[0.35em] text-ember">AI Travel Planner</p>
+          <h1 class="mt-3 text-4xl font-black tracking-tight sm:text-5xl">用真實資料修正，排出像人會走的旅程</h1>
+          <p class="mt-4 text-base leading-8 text-slate-600">
+            推薦方案由單一 AI 先生成行程，再回頭核對住宿、交通、景點與餐飲資料；備選方案則由兩個 AI 站在不同立場討論後產出，方便你比較節奏、預算與風格差異。
+          </p>
+          <div class="mt-6 flex flex-wrap gap-3">
+            <span class="rounded-full bg-[#fff3ea] px-4 py-2 text-sm font-semibold text-ember">單一 HTML</span>
+            <span class="rounded-full bg-[#edf5fb] px-4 py-2 text-sm font-semibold text-tide">Tailwind + 原生 JavaScript</span>
+            <span class="rounded-full bg-[#edf5ef] px-4 py-2 text-sm font-semibold text-moss">Chart.js 比較圖表</span>
           </div>
+        </div>
+        <div class="flex flex-col items-start gap-3">
+          <div id="apiStatus" class="rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-500">API 檢查中</div>
+          <div id="runtimeStatus" class="rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-500">尚未送出</div>
+        </div>
+      </div>
+    </section>
 
-          <form id="travelForm" class="mt-6 grid gap-4 md:grid-cols-2">
+    <section class="mt-8 grid gap-6 lg:grid-cols-[380px,1fr]">
+      <aside class="rounded-[28px] border border-white/80 bg-white p-6 shadow-soft">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <p class="text-sm font-semibold uppercase tracking-[0.25em] text-tide">Trip Request</p>
+            <h2 class="mt-2 text-2xl font-bold">旅程需求</h2>
+          </div>
+          <div class="rounded-full bg-mist px-3 py-2 text-xs font-semibold text-tide">日期自動換算天數</div>
+        </div>
+
+        <form id="travelForm" class="mt-6 grid gap-4">
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
             <label class="block">
               <span class="mb-2 block text-sm font-semibold">出發地</span>
               <input name="origin" required class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="台北">
             </label>
-
             <label class="block">
               <span class="mb-2 block text-sm font-semibold">目的地</span>
-              <input name="destination" required class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="京都">
+              <input name="destination" required class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="東京">
             </label>
+          </div>
 
-            <div class="block md:col-span-2" id="dateFieldGroup">
-              <div class="flex items-center justify-between gap-3">
-                <span class="mb-2 block text-sm font-semibold">旅遊日期</span>
-                <p id="dateError" class="hidden text-sm font-semibold text-red-500">結束日期必須晚於或等於開始日期。</p>
-              </div>
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <input id="startDate" name="startDate" type="date" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
-                <input id="endDate" name="endDate" type="date" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
-              </div>
-            </div>
+          <div id="dateFieldGroup" class="grid gap-4 sm:grid-cols-2">
+            <label class="block">
+              <span class="mb-2 block text-sm font-semibold">開始日期</span>
+              <input id="startDate" name="startDate" type="date" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
+            </label>
+            <label class="block">
+              <span class="mb-2 block text-sm font-semibold">結束日期</span>
+              <input id="endDate" name="endDate" type="date" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
+            </label>
+          </div>
 
-            <label class="block md:col-span-2">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block">
               <span class="mb-2 block text-sm font-semibold">旅遊天數</span>
               <input id="tripDays" name="tripDays" type="number" min="1" max="14" readonly class="w-full rounded-2xl border border-slate-200 bg-slate-100 px-4 py-3 text-slate-500 outline-none">
             </label>
-
-            <div class="block md:col-span-2">
-              <span class="mb-2 block text-sm font-semibold">同行組成</span>
-              <div class="grid gap-3 sm:grid-cols-3">
-                <label class="block">
-                  <span class="mb-2 block text-xs font-semibold text-slate-500">成人</span>
-                  <input name="adultCount" type="number" min="0" value="2" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
-                </label>
-                <label class="block">
-                  <span class="mb-2 block text-xs font-semibold text-slate-500">孩童</span>
-                  <input name="childCount" type="number" min="0" value="0" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
-                </label>
-                <label class="block">
-                  <span class="mb-2 block text-xs font-semibold text-slate-500">補充</span>
-                  <input name="companionNote" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="長輩同行、推車需求等">
-                </label>
-              </div>
-            </div>
-
             <label class="block">
-              <span class="mb-2 block text-sm font-semibold">總預算</span>
-              <input name="budget" type="number" min="0" value="42000" required class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
+              <span class="mb-2 block text-sm font-semibold">預算</span>
+              <input name="budget" type="number" min="0" value="40000" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
             </label>
+          </div>
 
+          <div class="grid gap-4 sm:grid-cols-2">
+            <label class="block">
+              <span class="mb-2 block text-sm font-semibold">旅遊風格</span>
+              <input name="travelStyle" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="在地、美食、慢遊、購物">
+            </label>
             <label class="block">
               <span class="mb-2 block text-sm font-semibold">節奏偏好</span>
               <select name="pacePreference" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
                 <option value="balanced">平衡</option>
-                <option value="slow">慢遊</option>
-                <option value="dense">緊湊</option>
+                <option value="slow">慢一點</option>
+                <option value="dense">密集一點</option>
               </select>
             </label>
+          </div>
 
-            <div class="block md:col-span-2">
-              <span class="mb-2 block text-sm font-semibold">旅遊風格</span>
-              <input name="travelStyle" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="慢遊、親子、攝影、美食導向">
-            </div>
+          <label class="block">
+            <span class="mb-2 block text-sm font-semibold">同行者</span>
+            <input name="companions" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="兩位成人、第一次去東京">
+          </label>
 
-            <label class="block md:col-span-2">
-              <span class="mb-2 block text-sm font-semibold">交通需求</span>
-              <div class="grid gap-3 sm:grid-cols-2">
-                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
-                  <input type="checkbox" name="transportNeedOptions" value="汽車" class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
-                  <span class="text-sm text-slate-700">汽車</span>
-                </label>
-                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
-                  <input type="checkbox" name="transportNeedOptions" value="機車" class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
-                  <span class="text-sm text-slate-700">機車</span>
-                </label>
-                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
-                  <input type="checkbox" name="transportNeedOptions" value="大眾運輸 + 步行" checked class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
-                  <span class="text-sm text-slate-700">大眾運輸 + 步行</span>
-                </label>
-                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
-                  <input type="checkbox" name="transportNeedOptions" value="計程車/叫車" class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
-                  <span class="text-sm text-slate-700">計程車/叫車</span>
-                </label>
-                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
-                  <input type="checkbox" name="transportNeedOptions" value="可接受長時間步行" class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
-                  <span class="text-sm text-slate-700">可接受長時間步行</span>
-                </label>
-                <label class="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 transition hover:border-tide hover:bg-white">
-                  <input type="checkbox" name="transportNeedOptions" value="希望少轉乘" class="h-4 w-4 rounded border-slate-300 text-tide focus:ring-tide">
-                  <span class="text-sm text-slate-700">希望少轉乘</span>
-                </label>
-              </div>
-              <p class="mt-2 text-xs text-slate-500">可複選，例如同時選擇汽車與大眾運輸 + 步行。</p>
-            </label>
+          <label class="block">
+            <span class="mb-2 block text-sm font-semibold">住宿偏好</span>
+            <textarea name="stayNeeds" rows="2" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="例如：靠車站、安靜、生活機能好"></textarea>
+          </label>
 
-            <label class="block md:col-span-2">
-              <span class="mb-2 block text-sm font-semibold">路線需求</span>
-              <textarea name="routeNeeds" rows="2" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="希望每天不要太滿、動線集中在同區等"></textarea>
-            </label>
+          <label class="block">
+            <span class="mb-2 block text-sm font-semibold">交通偏好</span>
+            <textarea name="transportNeeds" rows="2" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="例如：大眾運輸優先，不想一直轉車"></textarea>
+          </label>
 
-            <label class="block md:col-span-2">
-              <span class="mb-2 block text-sm font-semibold">住宿需求</span>
-              <textarea name="stayNeeds" rows="2" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="近車站、有洗衣機、親子友善等"></textarea>
-            </label>
+          <label class="block">
+            <span class="mb-2 block text-sm font-semibold">必去</span>
+            <textarea name="mustVisit" rows="2" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="例如：淺草、上野、迪士尼"></textarea>
+          </label>
 
-            <label class="block md:col-span-2">
-              <span class="mb-2 block text-sm font-semibold">必去景點</span>
-              <textarea name="mustVisit" rows="2" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="清水寺、嵐山、伏見稻荷"></textarea>
-            </label>
+          <label class="block">
+            <span class="mb-2 block text-sm font-semibold">必吃</span>
+            <textarea name="mustEat" rows="2" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="例如：拉麵、壽司、甜點"></textarea>
+          </label>
 
-            <label class="block md:col-span-2">
-              <span class="mb-2 block text-sm font-semibold">必吃項目</span>
-              <textarea name="mustEat" rows="2" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white" placeholder="拉麵、抹茶甜點、壽喜燒"></textarea>
-            </label>
+          <p id="formMessage" class="text-sm leading-7 text-slate-500">送出後會產生推薦方案、備選方案，以及可展開的開發者日誌。</p>
+          <button id="submitButton" type="submit" class="inline-flex items-center justify-center rounded-full bg-ink px-6 py-3 text-sm font-semibold text-white transition hover:bg-slate-800">開始規劃</button>
+        </form>
+      </aside>
 
-            <div class="grid gap-4 md:col-span-2 md:grid-cols-3">
-              <label class="block">
-                <span class="mb-2 block text-sm font-semibold">語言</span>
-                <select name="language" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
-                  <option value="zh-TW" selected>zh-TW</option>
-                  <option value="en-US">en-US</option>
-                  <option value="ja-JP">ja-JP</option>
-                  <option value="ko-KR">ko-KR</option>
-                </select>
-              </label>
-              <label class="block">
-                <span class="mb-2 block text-sm font-semibold">幣別</span>
-                <select name="currency" class="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-tide focus:bg-white">
-                  <option value="TWD" selected>TWD</option>
-                  <option value="USD">USD</option>
-                  <option value="JPY">JPY</option>
-                  <option value="EUR">EUR</option>
-                  <option value="KRW">KRW</option>
-                </select>
-              </label>
-              <div class="flex items-end">
-                <button id="submitButton" type="submit" class="inline-flex w-full items-center justify-center rounded-full bg-ink px-6 py-3 text-sm font-semibold text-white transition hover:bg-slate-800">
-                  產生真實規劃
-                </button>
-              </div>
-            </div>
-
-            <p id="formMessage" class="md:col-span-2 text-sm text-slate-500">請先確認已設定 `SERPAPI_API_KEY` 與 `GOOGLE_MAPS_API_KEY`。</p>
-          </form>
+      <section class="space-y-6">
+        <section id="emptyState" class="rounded-[28px] border border-white/80 bg-white p-6 shadow-soft">
+          <p class="text-sm font-semibold uppercase tracking-[0.25em] text-tide">Result Flow</p>
+          <h2 class="mt-2 text-2xl font-bold">結果區塊</h2>
+          <p class="mt-3 max-w-3xl text-sm leading-7 text-slate-600">
+            推薦方案與備選方案都會以頂部導覽切換區塊呈現：行程總覽、交通住宿、每日行程、美食地圖、行前準備與 Debug。比較分頁則會提供交通時間與行程密度的圖表。
+          </p>
         </section>
 
-        <aside class="rounded-[28px] border border-white/80 bg-white p-6 shadow-soft">
-          <p class="text-sm font-semibold uppercase tracking-[0.25em] text-tide">Execution Flow</p>
-          <div class="mt-4 space-y-4">
-            <div class="rounded-2xl bg-slate-50 p-4">
-              <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">STEP 1</p>
-              <p class="mt-2 text-sm leading-6 text-slate-600">先查公開搜尋與地圖資料，建立住宿、景點與餐廳候選。</p>
-            </div>
-            <div class="rounded-2xl bg-slate-50 p-4">
-              <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">STEP 2</p>
-              <p class="mt-2 text-sm leading-6 text-slate-600">多個 agent 依職責拆分任務：住宿、景點、美食、交通，再交給 coordinator 整合。</p>
-            </div>
-            <div class="rounded-2xl bg-slate-50 p-4">
-              <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">STEP 3</p>
-              <p class="mt-2 text-sm leading-6 text-slate-600">輸出行程時，同步顯示來源、錯誤、provider 狀態與 agent 報告。</p>
-            </div>
-          </div>
-          <div id="progressCard" class="mt-6 rounded-[24px] bg-[#f6f9fc] p-5">
-            <p class="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">目前狀態</p>
-            <h3 id="progressTitle" class="mt-2 text-xl font-bold">等待送出</h3>
-            <p id="progressBody" class="mt-3 text-sm leading-7 text-slate-600">送出後會依序顯示搜尋、agent 分析與整合進度。</p>
-          </div>
-        </aside>
-      </section>
+        <section id="errorShell" class="hidden rounded-[28px] border border-red-100 bg-white p-6 shadow-soft">
+          <p class="text-sm font-semibold uppercase tracking-[0.25em] text-red-500">Error</p>
+          <h2 class="mt-2 text-2xl font-bold">規劃失敗</h2>
+          <p id="errorMessage" class="mt-3 text-sm leading-7 text-slate-600"></p>
+        </section>
 
-      <section id="errorShell" class="mt-8 hidden rounded-[28px] border border-red-100 bg-white p-6 shadow-soft">
-        <p class="text-sm font-semibold uppercase tracking-[0.2em] text-red-500">Search Failure</p>
-        <h2 id="errorTitle" class="mt-2 text-2xl font-bold">查詢失敗</h2>
-        <p id="errorMessage" class="mt-3 text-sm leading-7 text-slate-600"></p>
-        <div id="errorMeta" class="mt-5 grid gap-4 md:grid-cols-2"></div>
+        <section id="resultsShell" class="hidden rounded-[28px] border border-white/80 bg-white p-6 shadow-soft">
+          <div class="flex flex-wrap gap-2 border-b border-slate-100 pb-5">
+            <button type="button" class="plan-tab rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white" data-tab="single">推薦方案</button>
+            <button type="button" class="plan-tab rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600" data-tab="multi">備選方案</button>
+            <button type="button" class="plan-tab rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600" data-tab="compare">差異比較</button>
+          </div>
+          <div id="resultPanel" class="mt-6"></div>
+        </section>
       </section>
-
-      <section id="resultsShell" class="mt-8 hidden rounded-[28px] border border-white/80 bg-white p-5 shadow-soft sm:p-6">
-        <div class="flex flex-wrap gap-2 border-b border-slate-100 pb-5" id="viewTabs"></div>
-        <div id="resultPanel" class="mt-6"></div>
-      </section>
-    </main>
-  </div>
+    </section>
+  </main>
 
   <script>
     const state = {
       payload: null,
-      activeView: "single",
-      charts: [],
-      loadingTimer: null
+      activePlanTab: "single",
+      activeSection: "overview",
+      activeFoodFilter: "all",
+      charts: []
     };
 
-    const viewLabels = [
-      ["single", "單代理方案"],
-      ["multi", "多代理方案"],
-      ["compare", "比較結果"],
-      ["sources", "資料來源"]
+    const sectionConfig = [
+      ["overview", "行程總覽"],
+      ["transit", "交通住宿"],
+      ["timeline", "每日行程"],
+      ["food", "美食地圖"],
+      ["prep", "行前準備"],
+      ["debug", "Debug"]
     ];
 
     document.addEventListener("DOMContentLoaded", () => {
-      bindDateInputs();
       document.getElementById("travelForm").addEventListener("submit", submitForm);
-      checkApiHealth();
-      buildViewTabs();
-    });
-
-    function bindDateInputs() {
       document.getElementById("startDate").addEventListener("change", syncTripDaysFromDates);
       document.getElementById("endDate").addEventListener("change", syncTripDaysFromDates);
-    }
+      document.querySelectorAll(".plan-tab").forEach((button) => {
+        button.addEventListener("click", () => {
+          if (!state.payload) return;
+          state.activePlanTab = button.dataset.tab;
+          state.activeSection = "overview";
+          syncPlanTabs();
+          renderResults();
+        });
+      });
+      checkApiHealth();
+    });
 
     function syncTripDaysFromDates() {
       const startDate = document.getElementById("startDate").value;
       const endDate = document.getElementById("endDate").value;
       const tripDays = document.getElementById("tripDays");
+      const group = document.getElementById("dateFieldGroup");
 
       if (!startDate || !endDate) {
         tripDays.value = "";
-        clearDateError();
+        group.querySelectorAll("input").forEach((input) => input.classList.remove("border-red-400", "bg-red-50"));
         return;
       }
 
       if (startDate > endDate) {
         tripDays.value = "";
-        showDateError();
+        setFormMessage("日期有誤，開始日期不能晚於結束日期。", true);
+        group.querySelectorAll("input").forEach((input) => input.classList.add("border-red-400", "bg-red-50"));
         return;
       }
 
@@ -291,120 +225,60 @@
       const end = new Date(endDate);
       const diff = Math.round((end - start) / 86400000) + 1;
       tripDays.value = String(diff);
-      clearDateError();
-    }
-
-    function showDateError() {
-      const group = document.getElementById("dateFieldGroup");
-      document.getElementById("dateError").classList.remove("hidden");
-      group.querySelectorAll("input").forEach((input) => input.classList.add("border-red-400", "bg-red-50"));
-    }
-
-    function clearDateError() {
-      const group = document.getElementById("dateFieldGroup");
-      document.getElementById("dateError").classList.add("hidden");
       group.querySelectorAll("input").forEach((input) => input.classList.remove("border-red-400", "bg-red-50"));
+      setFormMessage("日期已更新，送出後會依照這個天數排程。");
+    }
+
+    function setFormMessage(message, isError = false) {
+      const node = document.getElementById("formMessage");
+      node.textContent = message;
+      node.className = isError ? "text-sm leading-7 text-red-500" : "text-sm leading-7 text-slate-500";
     }
 
     async function checkApiHealth() {
       const badge = document.getElementById("apiStatus");
       try {
         const response = await fetch("/api/health");
-        if (!response.ok) throw new Error("health check failed");
-        badge.textContent = "API 正常";
-        badge.className = "rounded-full bg-[#eef6fc] px-4 py-2 text-xs font-semibold text-tide";
+        if (!response.ok) throw new Error("health failed");
+        const data = await response.json();
+        badge.textContent = `API 已連線 · ${data.mode}`;
+        badge.className = "rounded-full bg-[#edf5ef] px-4 py-2 text-sm font-semibold text-moss";
       } catch (error) {
-        badge.textContent = "API 無法連線";
-        badge.className = "rounded-full bg-[#fff1f1] px-4 py-2 text-xs font-semibold text-red-500";
-      }
-    }
-
-    function buildViewTabs() {
-      const container = document.getElementById("viewTabs");
-      container.innerHTML = "";
-      viewLabels.forEach(([key, label]) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = label;
-        button.className = state.activeView === key ? activeTabClass() : idleTabClass();
-        button.addEventListener("click", () => {
-          state.activeView = key;
-          buildViewTabs();
-          renderResults();
-        });
-        container.appendChild(button);
-      });
-    }
-
-    function activeTabClass() {
-      return "rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white";
-    }
-
-    function idleTabClass() {
-      return "rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600";
-    }
-
-    function setProgress(title, body) {
-      document.getElementById("progressTitle").textContent = title;
-      document.getElementById("progressBody").textContent = body;
-    }
-
-    function startLoadingProgress() {
-      const stages = [
-        ["搜尋中", "正在查詢公開搜尋與地圖資料。"],
-        ["各 agent 分析中", "住宿、景點、美食與交通 agent 正在整理候選。"],
-        ["總控整合中", "coordinator 正在排除衝突並組裝行程。"]
-      ];
-      let index = 0;
-      setProgress(stages[0][0], stages[0][1]);
-      state.loadingTimer = window.setInterval(() => {
-        index = Math.min(index + 1, stages.length - 1);
-        setProgress(stages[index][0], stages[index][1]);
-      }, 900);
-    }
-
-    function stopLoadingProgress(success) {
-      if (state.loadingTimer) {
-        window.clearInterval(state.loadingTimer);
-        state.loadingTimer = null;
-      }
-      if (success) {
-        setProgress("完成", "已取得真實搜尋結果與 agent 分析。");
+        badge.textContent = "API 未連線";
+        badge.className = "rounded-full bg-[#fff1f1] px-4 py-2 text-sm font-semibold text-red-500";
       }
     }
 
     async function submitForm(event) {
       event.preventDefault();
       const form = event.currentTarget;
-      const formMessage = document.getElementById("formMessage");
       const submitButton = document.getElementById("submitButton");
       const tripDays = document.getElementById("tripDays").value;
+      const runtimeStatus = document.getElementById("runtimeStatus");
 
       if (!tripDays) {
-        formMessage.textContent = "請先輸入有效日期。";
-        formMessage.className = "md:col-span-2 text-sm text-red-500";
+        setFormMessage("請先輸入有效日期，讓系統計算旅遊天數。", true);
         return;
       }
 
       const formData = new FormData(form);
       const payload = Object.fromEntries(formData.entries());
-      payload.transportNeeds = getSelectedTransportNeeds(form);
       payload.tripDays = Number(tripDays);
       payload.budget = Number(payload.budget || 0);
-      payload.adultCount = Number(payload.adultCount || 0);
-      payload.childCount = Number(payload.childCount || 0);
       payload.travelDates = payload.startDate && payload.endDate ? `${payload.startDate} ~ ${payload.endDate}` : "";
-      payload.companions = "";
-      delete payload.transportNeedOptions;
+      payload.adultCount = 0;
+      payload.childCount = 0;
+      payload.companionNote = "";
+      payload.routeNeeds = "";
+      payload.language = "zh-TW";
+      payload.currency = "TWD";
 
-      state.payload = null;
-      document.getElementById("resultsShell").classList.add("hidden");
-      document.getElementById("errorShell").classList.add("hidden");
       submitButton.disabled = true;
-      submitButton.textContent = "查詢中...";
-      formMessage.textContent = "已送出，正在查詢真實資料。";
-      formMessage.className = "md:col-span-2 text-sm text-slate-500";
-      startLoadingProgress();
+      submitButton.textContent = "規劃中...";
+      runtimeStatus.textContent = "規劃中";
+      runtimeStatus.className = "rounded-full bg-[#fff3ea] px-4 py-2 text-sm font-semibold text-ember";
+      setFormMessage("AI 正在生成草案、抓取真實資料並修正每日動線。");
+      document.getElementById("errorShell").classList.add("hidden");
 
       try {
         const response = await fetch("/api/plan", {
@@ -414,128 +288,190 @@
         });
         const data = await response.json();
         if (!response.ok) {
-          renderError(data);
-          stopLoadingProgress(false);
+          renderError(data.error?.message || "規劃失敗");
+          runtimeStatus.textContent = "規劃失敗";
+          runtimeStatus.className = "rounded-full bg-[#fff1f1] px-4 py-2 text-sm font-semibold text-red-500";
           return;
         }
         state.payload = data;
-        state.activeView = "single";
-        buildViewTabs();
+        state.activePlanTab = "single";
+        state.activeSection = "overview";
+        state.activeFoodFilter = "all";
+        syncPlanTabs();
         renderResults();
+        document.getElementById("emptyState").classList.add("hidden");
         document.getElementById("resultsShell").classList.remove("hidden");
-        stopLoadingProgress(true);
+        runtimeStatus.textContent = "規劃完成";
+        runtimeStatus.className = "rounded-full bg-[#edf5ef] px-4 py-2 text-sm font-semibold text-moss";
+        setFormMessage("規劃完成。先看推薦方案，再切換備選與差異比較。");
       } catch (error) {
-        renderError({
-          error: {
-            code: "network_error",
-            message: "無法連線到後端服務。"
-          },
-          searchMeta: {}
-        });
-        stopLoadingProgress(false);
+        renderError("無法連接規劃 API。");
+        runtimeStatus.textContent = "連線失敗";
+        runtimeStatus.className = "rounded-full bg-[#fff1f1] px-4 py-2 text-sm font-semibold text-red-500";
       } finally {
         submitButton.disabled = false;
-        submitButton.textContent = "產生真實規劃";
+        submitButton.textContent = "開始規劃";
       }
     }
 
-    function renderError(payload) {
+    function renderError(message) {
       document.getElementById("resultsShell").classList.add("hidden");
+      document.getElementById("emptyState").classList.add("hidden");
       document.getElementById("errorShell").classList.remove("hidden");
-      document.getElementById("errorTitle").textContent = `${payload.error?.code || "error"}`;
-      document.getElementById("errorMessage").textContent = payload.error?.message || "發生未知錯誤";
-      const meta = payload.searchMeta || {};
-      const metaGrid = document.getElementById("errorMeta");
-      metaGrid.innerHTML = `
-        ${metricCard("查詢時間", meta.queriedAt || "未提供")}
-        ${metricCard("來源", (meta.sourcesUsed || []).join("、") || "未成功啟用")}
-      `;
-      const formMessage = document.getElementById("formMessage");
-      formMessage.textContent = "查詢失敗，請檢查 provider 設定與錯誤訊息。";
-      formMessage.className = "md:col-span-2 text-sm text-red-500";
+      document.getElementById("errorMessage").textContent = message;
+      destroyCharts();
+    }
+
+    function syncPlanTabs() {
+      document.querySelectorAll(".plan-tab").forEach((button) => {
+        const active = button.dataset.tab === state.activePlanTab;
+        button.className = active
+          ? "plan-tab rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white"
+          : "plan-tab rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600";
+      });
     }
 
     function renderResults() {
       if (!state.payload) return;
       destroyCharts();
       const panel = document.getElementById("resultPanel");
-      if (state.activeView === "compare") {
-        panel.innerHTML = renderCompare(state.payload.comparisonSummary, state.payload.singlePlan, state.payload.multiPlan);
-        renderCompareCharts();
+      if (state.activePlanTab === "compare") {
+        panel.innerHTML = renderCompare(state.payload);
+        renderCompareCharts(state.payload);
         return;
       }
-      if (state.activeView === "sources") {
-        panel.innerHTML = renderSources(state.payload.searchMeta, state.payload.multiPlan);
-        return;
-      }
-      const plan = state.activeView === "multi" ? state.payload.multiPlan : state.payload.singlePlan;
-      panel.innerHTML = renderPlan(plan, state.activeView === "multi");
+      const plan = state.activePlanTab === "multi" ? state.payload.multiPlan : state.payload.singlePlan;
+      panel.innerHTML = renderPlanWithSections(plan, state.activePlanTab);
+      bindSectionNavigation();
+      bindFoodFilters(plan);
+      activateSection(state.activeSection);
     }
 
-    function renderPlan(plan, isMulti) {
+    function renderPlanWithSections(plan, mode) {
+      const overview = plan.overview || {};
+      const budgetPlan = plan.budgetPlan || {};
+      const feasibility = plan.feasibilityChecks || {};
+      const planningBrief = plan.planningBrief || {};
       return `
         <div class="space-y-6">
-          <section class="grid gap-6 xl:grid-cols-[1.1fr,0.9fr]">
-            <article class="rounded-[24px] bg-gradient-to-br from-white to-[#f7fafc] p-6 ring-1 ring-slate-100">
-              <p class="text-sm font-semibold uppercase tracking-[0.2em] text-tide">${isMulti ? "Multi-Agent Plan" : "Single-Agent Plan"}</p>
-              <h2 class="mt-2 text-2xl font-bold">${escapeHtml(plan.overview.headline || "")}</h2>
-              <p class="mt-4 text-sm leading-7 text-slate-600">${escapeHtml(plan.overview.summary || "")}</p>
+          <div class="flex flex-wrap gap-2">
+            ${sectionConfig.map(([key, label]) => `
+              <button type="button" class="section-tab rounded-full px-4 py-2 text-sm font-semibold ${key === state.activeSection ? "bg-tide text-white" : "bg-slate-100 text-slate-600"}" data-section="${key}">
+                ${escapeHtml(label)}
+              </button>
+            `).join("")}
+          </div>
+
+          <section id="section-overview" class="plan-section space-y-6">
+            <article class="rounded-[24px] bg-gradient-to-br from-white to-[#f6f9fc] p-6 ring-1 ring-slate-100">
+              <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                <div class="max-w-3xl">
+                  <p class="text-sm font-semibold uppercase tracking-[0.25em] text-tide">${mode === "single" ? "Recommended Plan" : "Alternative Plan"}</p>
+                  <h2 class="mt-2 text-3xl font-black">${escapeHtml(overview.headline || "")}</h2>
+                  <p class="mt-4 text-sm leading-7 text-slate-600">${escapeHtml(overview.summary || "")}</p>
+                </div>
+                <div class="rounded-2xl ${feasibility.passed ? "bg-[#edf5ef] text-moss" : "bg-[#fff3ea] text-ember"} px-4 py-3 text-sm font-semibold">
+                  ${feasibility.passed ? "可行性檢查通過" : "有待確認項目"}
+                </div>
+              </div>
               <div class="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                ${metricCard("旅遊日期", plan.overview.travelWindow || "未指定")}
-                ${metricCard("風格", plan.overview.style || "未指定")}
-                ${metricCard("預算", money(plan.overview.budget || 0))}
-                ${metricCard("同行", plan.overview.companions || "未提供")}
+                ${metricCard("旅程區間", overview.travelWindow || "未提供")}
+                ${metricCard("風格 / 節奏", `${overview.style || "balanced"} / ${overview.pacePreference || "balanced"}`)}
+                ${metricCard("總預算", money(overview.budget || 0))}
+                ${metricCard("每日彈性預算", money(budgetPlan.dailyFlexibleBudget || 0))}
               </div>
             </article>
-            <article class="rounded-[24px] bg-[#f5f8fb] p-6">
-              <p class="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">亮點</p>
-              <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-700">
-                ${(plan.overview.highlights || []).map((item) => renderHighlightItem(item)).join("")}
-              </ul>
-            </article>
-          </section>
 
-          ${isMulti ? renderAgentReports(plan.agentReports || []) : ""}
-
-          <section class="grid gap-6 xl:grid-cols-2">
-            <article class="rounded-[24px] border border-slate-100 bg-white p-6">
-              <h3 class="text-xl font-bold">住宿候選</h3>
-              <div class="mt-4 grid gap-4">
-                ${(plan.lodging || []).map((item) => placeCard(item, true)).join("")}
-              </div>
-            </article>
-            <article class="rounded-[24px] border border-slate-100 bg-white p-6">
-              <h3 class="text-xl font-bold">交通比較</h3>
-              <div class="mt-4 grid gap-4">
-                ${(plan.transportComparison || []).map((item) => transportCard(item)).join("")}
-              </div>
-            </article>
-          </section>
-
-          <section class="rounded-[24px] border border-slate-100 bg-white p-6">
-            <h3 class="text-xl font-bold">每日行程</h3>
-            <div class="mt-5 space-y-5">
-              ${(plan.days || []).map((day) => dayCard(day)).join("")}
+            <div class="grid gap-6 xl:grid-cols-[1fr,0.9fr]">
+              <article class="rounded-[24px] border border-slate-100 bg-white p-6">
+                <h3 class="text-xl font-bold">規劃依據</h3>
+                <ul class="mt-4 space-y-3 text-sm leading-7 text-slate-600">
+                  ${(plan.planRationale || []).map((line) => `<li class="rounded-2xl bg-slate-50 px-4 py-3">${escapeHtml(line)}</li>`).join("")}
+                </ul>
+              </article>
+              <article class="rounded-[24px] border border-slate-100 bg-white p-6">
+                <h3 class="text-xl font-bold">AI Brief</h3>
+                <div class="mt-4 space-y-3 text-sm leading-7 text-slate-600">
+                  <p><span class="font-semibold text-ink">摘要：</span>${escapeHtml(planningBrief.summary || "未提供")}</p>
+                  <p><span class="font-semibold text-ink">夜間回住宿目標：</span>${escapeHtml(planningBrief.nightlyReturnBy || "未提供")}</p>
+                  <p><span class="font-semibold text-ink">預算策略：</span>${escapeHtml(planningBrief.budgetingMode || "未提供")}</p>
+                  <p><span class="font-semibold text-ink">推理摘要：</span>${escapeHtml(planningBrief.reasoning || "未提供")}</p>
+                </div>
+              </article>
             </div>
           </section>
 
-          <section class="grid gap-6 xl:grid-cols-[1fr,0.92fr]">
+          <section id="section-transit" class="plan-section hidden space-y-6">
+            <div class="grid gap-6 xl:grid-cols-[1fr,0.95fr]">
+              <article class="rounded-[24px] border border-slate-100 bg-white p-6">
+                <h3 class="text-xl font-bold">交通住宿</h3>
+                <div class="mt-5 grid gap-4">
+                  ${(plan.lodging || []).map((item) => lodgingCard(item)).join("")}
+                  ${renderFlightSegments(plan.flightSegments || [])}
+                </div>
+              </article>
+              <article class="rounded-[24px] border border-slate-100 bg-white p-6">
+                <h3 class="text-xl font-bold">點到點交通建議</h3>
+                <div class="mt-5 grid gap-4">
+                  ${(plan.transportComparison || []).map((item) => transportCard(item)).join("")}
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section id="section-timeline" class="plan-section hidden space-y-6">
             <article class="rounded-[24px] border border-slate-100 bg-white p-6">
-              <h3 class="text-xl font-bold">餐飲候選</h3>
-              <div class="mt-4 grid gap-4 md:grid-cols-2">
-                ${(plan.foodMap || []).map((item) => foodCard(item)).join("")}
+              <h3 class="text-xl font-bold">每日行程 Timeline</h3>
+              <div class="mt-6 space-y-6">
+                ${(plan.days || []).map((day) => dayTimeline(day)).join("")}
               </div>
             </article>
+          </section>
+
+          <section id="section-food" class="plan-section hidden space-y-6">
             <article class="rounded-[24px] border border-slate-100 bg-white p-6">
-              <h3 class="text-xl font-bold">出發前清單</h3>
-              <div class="mt-4 grid gap-3">
-                ${(plan.checklist || []).map((item) => `
-                  <div class="rounded-2xl bg-slate-50 px-4 py-4">
-                    <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">${escapeHtml(item.group || "")}</p>
-                    <p class="mt-2 font-semibold">${escapeHtml(item.title || "")}</p>
-                    <p class="mt-1 text-sm text-slate-600">狀態：${escapeHtml(item.status || "pending")}</p>
-                  </div>
-                `).join("")}
+              <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <h3 class="text-xl font-bold">美食地圖</h3>
+                  <p class="mt-2 text-sm leading-7 text-slate-600">可依餐飲類型篩選，所有餐廳都附上 Google Maps 連結。</p>
+                </div>
+                <div id="foodFilters" class="flex flex-wrap gap-2"></div>
+              </div>
+              <div id="foodGrid" class="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3"></div>
+            </article>
+          </section>
+
+          <section id="section-prep" class="plan-section hidden space-y-6">
+            <div class="grid gap-6 xl:grid-cols-[1fr,0.95fr]">
+              <article class="rounded-[24px] border border-slate-100 bg-white p-6">
+                <h3 class="text-xl font-bold">行前準備</h3>
+                <div class="mt-5 grid gap-3">
+                  ${(plan.checklist || []).map((item) => `
+                    <div class="rounded-2xl bg-slate-50 px-4 py-4">
+                      <p class="text-xs font-semibold uppercase tracking-[0.25em] text-slate-500">${escapeHtml(item.group || "")}</p>
+                      <p class="mt-2 font-semibold">${escapeHtml(item.title || "")}</p>
+                      <p class="mt-1 text-sm text-slate-600">狀態：${escapeHtml(item.status || "pending")}</p>
+                    </div>
+                  `).join("")}
+                </div>
+              </article>
+              <article class="rounded-[24px] border border-slate-100 bg-white p-6">
+                <h3 class="text-xl font-bold">待確認事項</h3>
+                <ul class="mt-5 space-y-3 text-sm leading-7 text-slate-600">
+                  ${(plan.unresolvedItems && plan.unresolvedItems.length ? plan.unresolvedItems : ["目前沒有額外待確認事項。"]).map((item) => `<li class="rounded-2xl bg-slate-50 px-4 py-3">${escapeHtml(item)}</li>`).join("")}
+                </ul>
+              </article>
+            </div>
+          </section>
+
+          <section id="section-debug" class="plan-section hidden space-y-6">
+            <article class="rounded-[24px] border border-slate-100 bg-white p-6">
+              <h3 class="text-xl font-bold">Debug / 開發者資訊</h3>
+              <div class="mt-5 grid gap-4 lg:grid-cols-2">
+                ${debugCard("Decision Trace ID", state.payload.searchMeta?.decisionTraceId || "-")}
+                ${debugCard("Planning Log Summary", (state.payload.searchMeta?.planningLogSummary || []).join(" | ") || "-")}
+                ${debugCard("Discussion Rounds", JSON.stringify(state.payload.searchMeta?.discussionRounds || [], null, 2))}
+                ${debugCard("API Status Summary", JSON.stringify(state.payload.searchMeta?.apiStatusSummary || {}, null, 2))}
               </div>
             </article>
           </section>
@@ -543,55 +479,233 @@
       `;
     }
 
-    function renderAgentReports(reports) {
+    function bindSectionNavigation() {
+      document.querySelectorAll(".section-tab").forEach((button) => {
+        button.addEventListener("click", () => {
+          state.activeSection = button.dataset.section;
+          activateSection(state.activeSection);
+        });
+      });
+    }
+
+    function activateSection(sectionKey) {
+      document.querySelectorAll(".section-tab").forEach((button) => {
+        const active = button.dataset.section === sectionKey;
+        button.className = active
+          ? "section-tab rounded-full bg-tide px-4 py-2 text-sm font-semibold text-white"
+          : "section-tab rounded-full bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-600";
+      });
+      document.querySelectorAll(".plan-section").forEach((section) => section.classList.add("hidden"));
+      const target = document.getElementById(`section-${sectionKey}`);
+      if (target) target.classList.remove("hidden");
+    }
+
+    function bindFoodFilters(plan) {
+      const items = plan.foodMap || [];
+      const categories = ["all", ...new Set(items.map((item) => inferFoodCategory(item)).filter(Boolean))];
+      const filterShell = document.getElementById("foodFilters");
+      const foodGrid = document.getElementById("foodGrid");
+      if (!filterShell || !foodGrid) return;
+
+      filterShell.innerHTML = categories.map((category) => `
+        <button
+          type="button"
+          class="food-filter rounded-full px-4 py-2 text-sm font-semibold ${category === state.activeFoodFilter ? "bg-ink text-white" : "bg-slate-100 text-slate-600"}"
+          data-filter="${category}"
+        >
+          ${foodFilterLabel(category)}
+        </button>
+      `).join("");
+
+      const renderFoods = () => {
+        const active = state.activeFoodFilter;
+        const filtered = active === "all" ? items : items.filter((item) => inferFoodCategory(item) === active);
+        foodGrid.innerHTML = filtered.length
+          ? filtered.map((item) => foodCard(item)).join("")
+          : `<div class="rounded-[22px] border border-dashed border-slate-300 bg-slate-50 p-6 text-sm leading-7 text-slate-500">這個分類目前沒有符合的餐廳。</div>`;
+      };
+
+      document.querySelectorAll(".food-filter").forEach((button) => {
+        button.addEventListener("click", () => {
+          state.activeFoodFilter = button.dataset.filter;
+          bindFoodFilters(plan);
+        });
+      });
+
+      renderFoods();
+    }
+
+    function renderCompare(payload) {
+      const summary = payload.comparisonSummary || {};
       return `
-        <section class="rounded-[24px] border border-slate-100 bg-white p-6">
-          <div class="flex items-center justify-between gap-4">
-            <div>
-              <p class="text-sm font-semibold uppercase tracking-[0.2em] text-tide">Agent Reports</p>
-              <h3 class="mt-2 text-xl font-bold">多 agent 分工摘要</h3>
+        <div class="space-y-6">
+          <section class="rounded-[24px] border border-slate-100 bg-white p-6">
+            <h2 class="text-2xl font-black">差異比較</h2>
+            <p class="mt-3 text-sm leading-7 text-slate-600">圖表會比較每日彈性預算、停點數與交通時間，卡片則聚焦在風格與路線差異。</p>
+            <div class="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              ${(summary.summaryCards || []).map((card) => metricCard(card.label, card.unit ? `${card.value} ${card.unit}` : String(card.value))).join("")}
             </div>
-          </div>
-          <div class="mt-5 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-            ${reports.map((report) => `
-              <article class="rounded-[22px] bg-slate-50 p-5">
-                <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">${escapeHtml(report.agent || "")}</p>
-                <h4 class="mt-2 text-lg font-bold">${escapeHtml(report.focus || "")}</h4>
-                <p class="mt-3 text-sm text-slate-600">候選數量：${escapeHtml(String(report.candidateCount || 0))}</p>
-                <p class="mt-2 text-sm leading-6 text-slate-600">採用：${escapeHtml((report.selected || []).join("、"))}</p>
-                <p class="mt-3 text-sm leading-6 text-slate-600">${escapeHtml(report.rejectedSummary || "")}</p>
-              </article>
-            `).join("")}
-          </div>
-        </section>
+          </section>
+
+          <section class="grid gap-6 xl:grid-cols-[1fr,0.95fr]">
+            <article class="rounded-[24px] border border-slate-100 bg-white p-6">
+              <h3 class="text-xl font-bold">方案對照</h3>
+              <div class="mt-5 grid gap-4 md:grid-cols-2">
+                ${compareColumn("推薦方案", summary.prosCons?.single || [], payload.singlePlan?.differencesFromSingle || [])}
+                ${compareColumn("備選方案", summary.prosCons?.multi || [], payload.multiPlan?.differencesFromSingle || [])}
+              </div>
+            </article>
+            <article class="rounded-[24px] border border-slate-100 bg-white p-6">
+              <h3 class="text-xl font-bold">交通時間與行程密度圖</h3>
+              <div class="mt-5 grid gap-6">
+                <div class="h-72"><canvas id="budgetChart"></canvas></div>
+                <div class="h-72"><canvas id="transportChart"></canvas></div>
+              </div>
+            </article>
+          </section>
+
+          <section class="rounded-[24px] border border-slate-100 bg-white p-6">
+            <h3 class="text-xl font-bold">每日差異</h3>
+            <div class="mt-5 space-y-4">
+              ${(summary.dailyHighlights || []).map((item) => `
+                <article class="rounded-[22px] bg-slate-50 p-5">
+                  <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div>
+                      <p class="text-sm font-semibold uppercase tracking-[0.2em] text-tide">${escapeHtml(item.day || "")}</p>
+                      <h4 class="mt-2 text-lg font-bold">${escapeHtml(item.difference || "")}</h4>
+                    </div>
+                    <div class="flex flex-wrap gap-2 text-xs text-slate-500">
+                      <span class="rounded-full bg-white px-3 py-2">推薦 ${item.singleStops || 0} 個停點</span>
+                      <span class="rounded-full bg-white px-3 py-2">備選 ${item.multiStops || 0} 個停點</span>
+                    </div>
+                  </div>
+                  <p class="mt-4 text-sm leading-7 text-slate-600">推薦：${escapeHtml(item.singleFocus || "")}</p>
+                  <p class="mt-2 text-sm leading-7 text-slate-600">備選：${escapeHtml(item.multiFocus || "")}</p>
+                </article>
+              `).join("")}
+            </div>
+          </section>
+        </div>
       `;
     }
 
-    function placeCard(item, showNightlyCost) {
-      const lodgingBullets = showNightlyCost ? extractLodgingBullets(item.reasonSelected || item.reason || "") : [];
+    function renderCompareCharts(payload) {
+      const singlePlan = payload.singlePlan || {};
+      const multiPlan = payload.multiPlan || {};
+      const singleDays = singlePlan.days || [];
+      const multiDays = multiPlan.days || [];
+      const labels = Array.from({ length: Math.max(singleDays.length, multiDays.length) }, (_, index) => `Day ${index + 1}`);
+
+      const budgetChart = new Chart(document.getElementById("budgetChart"), {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "推薦方案停點數",
+              data: labels.map((_, index) => (singleDays[index]?.items || []).length),
+              backgroundColor: "#5f88b5"
+            },
+            {
+              label: "備選方案停點數",
+              data: labels.map((_, index) => (multiDays[index]?.items || []).length),
+              backgroundColor: "#de8b57"
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            tooltip: { enabled: true },
+            legend: { position: "bottom" }
+          }
+        }
+      });
+
+      const transportChart = new Chart(document.getElementById("transportChart"), {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "推薦方案交通分鐘",
+              data: labels.map((_, index) => singleDays[index]?.totalTravelMinutes || 0),
+              borderColor: "#3f6c92",
+              backgroundColor: "rgba(63,108,146,0.15)",
+              tension: 0.35,
+              fill: true
+            },
+            {
+              label: "備選方案交通分鐘",
+              data: labels.map((_, index) => multiDays[index]?.totalTravelMinutes || 0),
+              borderColor: "#bd6d3d",
+              backgroundColor: "rgba(189,109,61,0.12)",
+              tension: 0.35,
+              fill: true
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            tooltip: { enabled: true },
+            legend: { position: "bottom" }
+          }
+        }
+      });
+
+      state.charts.push(budgetChart, transportChart);
+    }
+
+    function destroyCharts() {
+      state.charts.forEach((chart) => chart.destroy());
+      state.charts = [];
+    }
+
+    function metricCard(label, value) {
+      return `
+        <div class="rounded-[20px] border border-slate-100 bg-slate-50 px-4 py-4">
+          <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">${escapeHtml(label)}</p>
+          <p class="mt-2 text-lg font-black">${escapeHtml(value)}</p>
+        </div>
+      `;
+    }
+
+    function lodgingCard(item) {
       return `
         <article class="rounded-[22px] border border-slate-100 bg-slate-50 p-5">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div>
               <h4 class="text-lg font-bold">${escapeHtml(item.name || "")}</h4>
-              <p class="mt-2 text-sm text-slate-500">${escapeHtml(item.address || item.area || "")}</p>
-              ${lodgingBullets.length ? `
-                <ul class="mt-3 space-y-2 text-sm leading-6 text-slate-600">
-                  ${lodgingBullets.map((bullet) => `<li class="rounded-2xl bg-white/80 px-4 py-3">${escapeHtml(bullet)}</li>`).join("")}
-                </ul>
-              ` : `<p class="mt-3 text-sm leading-6 text-slate-600">${escapeHtml(item.reasonSelected || item.reason || "")}</p>`}
+              <p class="mt-2 text-sm leading-7 text-slate-600">${escapeHtml(item.reason || item.reasonSelected || "")}</p>
             </div>
-            <div class="rounded-2xl bg-white px-4 py-3 text-sm font-semibold">
-              ${showNightlyCost ? `${money(item.nightlyCost || 0)} / 晚` : `評分 ${item.rating ?? "未提供"}`}
-            </div>
+            <div class="rounded-2xl bg-white px-4 py-3 text-sm font-semibold">${money(item.nightlyCost || 0)} / 晚</div>
           </div>
           <div class="mt-4 flex flex-wrap gap-2 text-xs text-slate-500">
-            <span class="rounded-full bg-white px-3 py-2">來源：${escapeHtml(item.source || "")}</span>
-            <span class="rounded-full bg-white px-3 py-2">評分：${escapeHtml(String(item.rating ?? "未提供"))}</span>
+            <span class="rounded-full bg-white px-3 py-2">${escapeHtml(item.address || item.area || "")}</span>
+            <span class="rounded-full bg-white px-3 py-2">評分 ${escapeHtml(String(item.rating ?? "未提供"))}</span>
           </div>
-          <a href="${item.sourceUrl || item.mapsUrl || "#"}" target="_blank" rel="noreferrer" class="mt-4 inline-flex rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white">查看來源</a>
+          ${mapsLink(item.sourceUrl || item.mapsUrl || mapSearchUrl(item.name || ""), "查看 Google Maps", "mt-4 inline-flex rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white")}
         </article>
       `;
+    }
+
+    function renderFlightSegments(items) {
+      if (!items.length) return "";
+      return items.map((item) => `
+        <article class="rounded-[22px] border border-dashed border-slate-300 bg-[#fff8f2] p-5">
+          <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+            <div>
+              <h4 class="text-lg font-bold">跨城段：${escapeHtml(item.departureAnchor || "")} → ${escapeHtml(item.arrivalAnchor || "")}</h4>
+              <p class="mt-2 text-sm leading-7 text-slate-600">${escapeHtml(item.notes || "")}</p>
+            </div>
+            <div class="rounded-2xl bg-white px-4 py-3 text-sm font-semibold">${escapeHtml(item.estimatedFareRange || "TBD")}</div>
+          </div>
+          <p class="mt-4 text-sm font-semibold text-ember">${item.bookingRequired ? "需人工確認航班或長途交通。" : "已納入計畫。"}</p>
+        </article>
+      `).join("");
     }
 
     function transportCard(item) {
@@ -600,343 +714,138 @@
           <div class="flex items-start justify-between gap-4">
             <div>
               <h4 class="text-lg font-bold">${escapeHtml(item.name || "")}</h4>
-              <p class="mt-2 text-sm leading-6 text-slate-600">${escapeHtml(item.notes || "")}</p>
+              <p class="mt-2 text-sm leading-7 text-slate-600">${escapeHtml(item.notes || "")}</p>
             </div>
-            <div class="rounded-2xl bg-white px-4 py-3 text-sm font-semibold">${escapeHtml(String(item.durationMinutes || 0))} 分鐘</div>
+            <div class="rounded-2xl bg-white px-4 py-3 text-sm font-semibold">${escapeHtml(String(item.durationMinutes || 0))} 分</div>
           </div>
           <div class="mt-4 flex flex-wrap gap-2 text-xs text-slate-500">
-            <span class="rounded-full bg-white px-3 py-2">預估成本：${money(item.cost || 0)}</span>
-            <span class="rounded-full bg-white px-3 py-2">來源：${escapeHtml(item.source || "")}</span>
+            <span class="rounded-full bg-white px-3 py-2">估價 ${money(item.cost || 0)}</span>
+            <span class="rounded-full bg-white px-3 py-2">來源 ${escapeHtml(item.source || "")}</span>
           </div>
-          ${item.warnings && item.warnings.length ? `<p class="mt-3 text-sm text-amber-600">警示：${escapeHtml(item.warnings.join("；"))}</p>` : ""}
         </article>
       `;
     }
 
-    function dayCard(day) {
+    function dayTimeline(day) {
       return `
-        <article class="rounded-[22px] border border-slate-100 bg-[#fbfcfd] p-5">
-          <div class="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <article class="rounded-[24px] border border-slate-100 bg-[#fbfcfd] p-5">
+          <div class="flex flex-col gap-3 border-b border-slate-100 pb-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
               <p class="text-sm font-semibold uppercase tracking-[0.2em] text-tide">${escapeHtml(day.dateLabel || "")}</p>
               <h4 class="mt-2 text-xl font-bold">${escapeHtml(day.focus || "")}</h4>
             </div>
-            <div class="rounded-2xl bg-white px-4 py-3 text-sm font-semibold">每日預算 ${money(day.dayBudget || 0)}</div>
+            <div class="rounded-2xl bg-white px-4 py-3 text-sm font-semibold">${money(day.dayBudget || 0)}</div>
           </div>
-          <div class="mt-5 space-y-4">
+          <div class="relative mt-6 border-l-2 border-mist pl-5">
             ${(day.items || []).map((item, index) => `
-              <div class="grid gap-4 rounded-[20px] ${index % 2 === 0 ? "bg-[#eef5fb]" : "bg-[#fff4ec]"} p-4 lg:grid-cols-[100px,1fr]">
-                <div class="text-sm font-bold">${escapeHtml(item.time || "")}</div>
-                <div>
+              <div class="relative pb-6 ${index === (day.items || []).length - 1 ? "pb-0" : ""}">
+                <div class="absolute -left-[29px] top-1 h-4 w-4 rounded-full border-4 border-white bg-tide"></div>
+                <div class="rounded-[20px] ${index % 2 === 0 ? "bg-[#edf5fb]" : "bg-[#fff4ea]"} p-4">
                   <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                     <div>
-                      <h5 class="text-lg font-bold">${escapeHtml(item.title || "")}</h5>
-                      <p class="mt-2 text-sm leading-6 text-slate-600">${escapeHtml(item.evidence || item.notes || "")}</p>
+                      <p class="text-sm font-semibold text-tide">${escapeHtml(item.time || "")}</p>
+                      <h5 class="mt-2 text-lg font-bold">${escapeHtml(item.title || "")}</h5>
+                      <p class="mt-3 text-sm leading-7 text-slate-600">${escapeHtml(item.evidence || item.notes || "")}</p>
                     </div>
-                    <a href="${item.sourceUrl || item.mapsUrl || "#"}" target="_blank" rel="noreferrer" class="inline-flex rounded-full bg-white px-4 py-2 text-sm font-semibold text-ink">查看來源</a>
+                    ${mapsLink(item.sourceUrl || item.mapsUrl || mapSearchUrl(item.title || ""), "Google Maps", "inline-flex rounded-full bg-white px-4 py-2 text-sm font-semibold text-ink")}
                   </div>
-                  <div class="mt-4 grid gap-3 text-sm text-slate-700 sm:grid-cols-2 xl:grid-cols-4">
-                    ${detailCell("從", item.from)}
-                    ${detailCell("到", item.to)}
-                    ${detailCell("交通", item.transport)}
-                    ${detailCell("移動 / 停留", `${item.travelMinutes || 0} 分 / ${item.stayMinutes || 0} 分`)}
-                  </div>
-                  <div class="mt-3 flex flex-wrap gap-2 text-xs text-slate-500">
-                    <span class="rounded-full bg-white px-3 py-2">placeId：${escapeHtml(item.placeId || "未提供")}</span>
-                    <span class="rounded-full bg-white px-3 py-2">評分：${escapeHtml(String(item.rating ?? "未提供"))}</span>
+                  <div class="mt-4 grid gap-3 text-sm text-slate-700 md:grid-cols-2 xl:grid-cols-4">
+                    ${detailCell("建議路線", `${item.from || "-"} → ${item.to || "-"}`)}
+                    ${detailCell("交通工具", item.transport || "-")}
+                    ${detailCell("交通時間", `${item.travelMinutes || 0} 分`)}
+                    ${detailCell("建議停留", `${item.stayMinutes || 0} 分`)}
                   </div>
                 </div>
               </div>
             `).join("")}
           </div>
+          ${(day.validationIssues || []).length ? `
+            <div class="mt-5 flex flex-wrap gap-2">
+              ${(day.validationIssues || []).map((issue) => `<span class="rounded-full bg-[#fff3ea] px-3 py-2 text-xs font-semibold text-ember">${escapeHtml(issue.code || "")}</span>`).join("")}
+            </div>
+          ` : ""}
         </article>
       `;
     }
 
     function foodCard(item) {
+      const category = inferFoodCategory(item);
       return `
         <article class="rounded-[22px] border border-slate-100 bg-slate-50 p-5">
-          <div class="flex items-center justify-between gap-3">
-            <h4 class="text-lg font-bold">${escapeHtml(item.name || "")}</h4>
-            <span class="rounded-full bg-white px-3 py-2 text-xs font-semibold text-slate-600">${escapeHtml(item.category || "")}</span>
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h4 class="text-lg font-bold">${escapeHtml(item.name || "")}</h4>
+              <p class="mt-2 text-sm leading-7 text-slate-600">${escapeHtml(item.reviewSummary || item.signatureDish || "")}</p>
+            </div>
+            <span class="rounded-full bg-white px-3 py-2 text-xs font-semibold text-slate-600">${escapeHtml(foodFilterLabel(category))}</span>
           </div>
-          <p class="mt-3 text-sm text-slate-600">${escapeHtml(item.reviewSummary || item.signatureDish || "")}</p>
-          <p class="mt-2 text-sm text-slate-600">預估餐費：${money(item.estimatedCost || 0)}</p>
-          <p class="mt-2 text-sm text-slate-600">地址：${escapeHtml(item.address || "")}</p>
           <div class="mt-4 flex flex-wrap gap-2 text-xs text-slate-500">
-            <span class="rounded-full bg-white px-3 py-2">來源：${escapeHtml(item.source || "")}</span>
-            <span class="rounded-full bg-white px-3 py-2">評分：${escapeHtml(String(item.rating ?? "未提供"))}</span>
+            <span class="rounded-full bg-white px-3 py-2">${money(item.estimatedCost || 0)}</span>
+            <span class="rounded-full bg-white px-3 py-2">${escapeHtml(item.address || "")}</span>
           </div>
-          <a href="${item.sourceUrl || item.mapsUrl || "#"}" target="_blank" rel="noreferrer" class="mt-4 inline-flex rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white">查看來源</a>
+          ${mapsLink(item.sourceUrl || item.mapsUrl || mapSearchUrl(item.name || ""), "Google Maps", "mt-4 inline-flex rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white")}
         </article>
       `;
     }
 
-    function renderCompare(summary, singlePlan, multiPlan) {
+    function compareColumn(title, prosCons, diffLines) {
       return `
-        <div class="space-y-6">
-          <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            ${(summary.summaryCards || []).map((card) => metricCard(card.label, `${signedValue(card.value)} ${card.unit}`)).join("")}
-          </div>
-          <section class="grid gap-6 xl:grid-cols-2">
-            <article class="rounded-[24px] border border-slate-100 bg-white p-6">
-              <h3 class="text-xl font-bold">方案摘要</h3>
-              <div class="mt-5 grid gap-4 md:grid-cols-2">
-                ${comparePlanCard("單代理", singlePlan, summary.prosCons.single || [])}
-                ${comparePlanCard("多代理", multiPlan, summary.prosCons.multi || [])}
-              </div>
-            </article>
-            <article class="rounded-[24px] border border-slate-100 bg-white p-6">
-              <h3 class="text-xl font-bold">圖表比較</h3>
-              <div class="mt-5 space-y-6">
-                <div class="h-64"><canvas id="compareCoverageChart"></canvas></div>
-                <div class="h-64"><canvas id="compareBudgetChart"></canvas></div>
-              </div>
-            </article>
-          </section>
-          <section class="rounded-[24px] border border-slate-100 bg-white p-6">
-            <h3 class="text-xl font-bold">每日差異</h3>
-            <div class="mt-5 space-y-4">
-              ${(summary.dailyHighlights || []).map((item) => `
-                <article class="rounded-[22px] bg-slate-50 p-5">
-                  <p class="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">${escapeHtml(item.day || "")}</p>
-                  <h4 class="mt-2 text-lg font-bold">單代理：${escapeHtml(item.singleFocus || "")} / 多代理：${escapeHtml(item.multiFocus || "")}</h4>
-                  <div class="mt-4 grid gap-3 sm:grid-cols-3">
-                    ${metricCard("單代理站點", String(item.singleStops || 0))}
-                    ${metricCard("多代理站點", String(item.multiStops || 0))}
-                    ${metricCard("證據差距", signedValue(item.evidenceGap || 0))}
-                  </div>
-                </article>
-              `).join("")}
-            </div>
-          </section>
-        </div>
-      `;
-    }
-
-    function comparePlanCard(title, plan, pros) {
-      return `
-        <article class="rounded-[22px] bg-slate-50 p-5">
+        <div class="rounded-[22px] bg-slate-50 p-5">
           <h4 class="text-lg font-bold">${escapeHtml(title)}</h4>
-          <p class="mt-3 text-sm leading-6 text-slate-600">${escapeHtml(plan.overview.summary || "")}</p>
-          <div class="mt-4 grid gap-3 sm:grid-cols-2">
-            ${metricCard("預算", money(plan.overview.budget || 0))}
-            ${metricCard("來源數", String(countEvidence(plan)))}
-          </div>
-          <ul class="mt-4 space-y-2 text-sm text-slate-700">
-            ${pros.map((item) => `<li class="rounded-2xl bg-white px-4 py-3">${escapeHtml(item)}</li>`).join("")}
+          <ul class="mt-4 space-y-3 text-sm leading-7 text-slate-600">
+            ${prosCons.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}
+            ${diffLines.slice(0, 3).map((item) => `<li class="font-semibold text-ink">${escapeHtml(item)}</li>`).join("")}
           </ul>
-        </article>
-      `;
-    }
-
-    function renderSources(searchMeta, multiPlan) {
-      const providerStatus = searchMeta.providerStatus || {};
-      return `
-        <div class="space-y-6">
-          <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            ${metricCard("查詢時間", searchMeta.queriedAt || "未提供")}
-            ${metricCard("來源數量", String((searchMeta.sourcesUsed || []).length))}
-            ${metricCard("錯誤數量", String((searchMeta.errors || []).length))}
-            ${metricCard("多代理報告", String((multiPlan.agentReports || []).length))}
-          </section>
-          <section class="rounded-[24px] border border-slate-100 bg-white p-6">
-            <h3 class="text-xl font-bold">Provider 狀態</h3>
-            <div class="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              ${Object.entries(providerStatus).map(([name, value]) => `
-                <article class="rounded-[22px] bg-slate-50 p-5">
-                  <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">${escapeHtml(name)}</p>
-                  <h4 class="mt-2 text-lg font-bold">${escapeHtml(value.status || "")}</h4>
-                  <p class="mt-3 text-sm text-slate-600">${escapeHtml(JSON.stringify(value.details || {}))}</p>
-                </article>
-              `).join("")}
-            </div>
-          </section>
-          <section class="rounded-[24px] border border-slate-100 bg-white p-6">
-            <h3 class="text-xl font-bold">來源證據</h3>
-            <div class="mt-5 grid gap-4 xl:grid-cols-3">
-              ${renderEvidenceColumn("住宿", multiPlan.sourceEvidence?.lodging || [])}
-              ${renderEvidenceColumn("景點", multiPlan.sourceEvidence?.attractions || [])}
-              ${renderEvidenceColumn("餐飲", multiPlan.sourceEvidence?.food || [])}
-            </div>
-          </section>
         </div>
       `;
     }
 
-    function renderEvidenceColumn(title, items) {
+    function debugCard(title, content) {
       return `
-        <article class="rounded-[22px] bg-slate-50 p-5">
-          <h4 class="text-lg font-bold">${escapeHtml(title)}</h4>
-          <div class="mt-4 space-y-3">
-            ${items.map((item) => `
-              <a href="${item.sourceUrl || "#"}" target="_blank" rel="noreferrer" class="block rounded-2xl bg-white px-4 py-4 transition hover:bg-slate-100">
-                <p class="font-semibold">${escapeHtml(item.name || "")}</p>
-                <p class="mt-2 text-sm text-slate-600">${escapeHtml(item.reasonSelected || "")}</p>
-                <p class="mt-2 text-xs text-slate-500">${escapeHtml(item.source || "")} / ${escapeHtml(String(item.rating ?? "未提供"))}</p>
-              </a>
-            `).join("")}
-          </div>
-        </article>
+        <div class="rounded-[22px] bg-slate-50 p-5">
+          <p class="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">${escapeHtml(title)}</p>
+          <pre class="mt-3 whitespace-pre-wrap break-words text-sm leading-7 text-slate-600">${escapeHtml(content)}</pre>
+        </div>
       `;
-    }
-
-    function renderCompareCharts() {
-      const coverageCtx = document.getElementById("compareCoverageChart");
-      const budgetCtx = document.getElementById("compareBudgetChart");
-      if (!coverageCtx || !budgetCtx) return;
-      const singlePlan = state.payload.singlePlan;
-      const multiPlan = state.payload.multiPlan;
-
-      state.charts.push(new Chart(coverageCtx, {
-        type: "bar",
-        data: {
-          labels: ["來源證據", "景點站數", "餐廳數", "agent 報告"],
-          datasets: [
-            {
-              label: "單代理",
-              data: [
-                countEvidence(singlePlan),
-                sumDayStops(singlePlan),
-                (singlePlan.foodMap || []).length,
-                (singlePlan.agentReports || []).length
-              ],
-              backgroundColor: "#5f88b5"
-            },
-            {
-              label: "多代理",
-              data: [
-                countEvidence(multiPlan),
-                sumDayStops(multiPlan),
-                (multiPlan.foodMap || []).length,
-                (multiPlan.agentReports || []).length
-              ],
-              backgroundColor: "#de8b57"
-            }
-          ]
-        },
-        options: { responsive: true, maintainAspectRatio: false }
-      }));
-
-      state.charts.push(new Chart(budgetCtx, {
-        type: "line",
-        data: {
-          labels: (singlePlan.days || []).map((day) => (day.dateLabel || "").split("|")[0].trim()),
-          datasets: [
-            {
-              label: "單代理每日預算",
-              data: (singlePlan.days || []).map((day) => day.dayBudget || 0),
-              borderColor: "#315ea8",
-              backgroundColor: "rgba(49,94,168,0.14)",
-              tension: 0.35,
-              fill: true
-            },
-            {
-              label: "多代理每日預算",
-              data: (multiPlan.days || []).map((day) => day.dayBudget || 0),
-              borderColor: "#d97706",
-              backgroundColor: "rgba(217,119,6,0.14)",
-              tension: 0.35,
-              fill: true
-            }
-          ]
-        },
-        options: { responsive: true, maintainAspectRatio: false }
-      }));
-    }
-
-    function destroyCharts() {
-      state.charts.forEach((chart) => chart.destroy());
-      state.charts = [];
-    }
-
-    function sumDayStops(plan) {
-      return (plan.days || []).reduce((total, day) => total + (day.items || []).length, 0);
-    }
-
-    function countEvidence(plan) {
-      const sourceEvidence = plan.sourceEvidence || {};
-      return Object.values(sourceEvidence).reduce((total, items) => total + (items || []).length, 0);
     }
 
     function detailCell(label, value) {
       return `
-        <div class="rounded-2xl bg-white/85 px-3 py-3">
+        <div class="rounded-2xl bg-white px-4 py-3">
           <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">${escapeHtml(label)}</p>
-          <p class="mt-2 font-semibold text-slate-800">${escapeHtml(value || "")}</p>
+          <p class="mt-2 font-semibold">${escapeHtml(value)}</p>
         </div>
       `;
     }
 
-    function getSelectedTransportNeeds(form) {
-      return Array.from(form.querySelectorAll('input[name="transportNeedOptions"]:checked'))
-        .map((input) => input.value.trim())
-        .filter(Boolean)
-        .join("、");
+    function mapsLink(url, label, className) {
+      return `<a href="${escapeHtml(url)}" target="_blank" rel="noreferrer" class="${className}">${escapeHtml(label)}</a>`;
     }
 
-    function renderHighlightItem(item) {
-      const bullets = extractLodgingBullets(item);
-      if (!bullets.length) {
-        return `<li class="rounded-2xl bg-white px-4 py-3">${escapeHtml(item)}</li>`;
-      }
-      return `
-        <li class="rounded-2xl bg-white px-4 py-3">
-          <ul class="space-y-2">
-            ${bullets.map((bullet) => `<li class="leading-6 text-slate-700">${escapeHtml(bullet)}</li>`).join("")}
-          </ul>
-        </li>
-      `;
+    function inferFoodCategory(item) {
+      const haystack = `${item.name || ""} ${item.category || ""} ${item.reviewSummary || ""} ${item.signatureDish || ""}`.toLowerCase();
+      if (/dessert|甜|cake|pastry|ice|parfait/.test(haystack)) return "dessert";
+      if (/seafood|壽司|海鮮|sushi|fish/.test(haystack)) return "seafood";
+      if (/snack|小吃|street|fried|串/.test(haystack)) return "snack";
+      if (/ramen|麵|noodle/.test(haystack)) return "ramen";
+      if (/cafe|coffee|茶|latte/.test(haystack)) return "cafe";
+      return "restaurant";
     }
 
-    function extractLodgingBullets(text) {
-      const normalized = String(text || "")
-        .replace(/^住宿核心[:：]?\s*/u, "")
-        .replace(/\s+/g, " ")
-        .trim();
-      if (!normalized || normalized.length < 18) return [];
-
-      const rawParts = normalized
-        .split(/[。！？\n]/u)
-        .map((part) => part.replace(/\s+/g, " ").trim())
-        .filter(Boolean);
-      if (!rawParts.length) return [];
-
-      const groups = [
-        { label: "位置 / 交通", keywords: ["近", "市中心", "車站", "交通", "步行", "附近", "周邊", "商圈"] },
-        { label: "房型 / 設施", keywords: ["客房", "套房", "房間", "榻榻米", "被褥", "設施", "健身房", "酒吧", "早餐"] },
-        { label: "適合需求", keywords: ["親切", "友善", "舒適", "乾淨", "適合", "家庭", "親子", "服務"] },
-        { label: "周邊亮點", keywords: ["夜市", "文化路", "景點", "便利", "逛", "散步", "熱鬧"] }
-      ];
-
-      const used = new Set();
-      const bullets = [];
-
-      for (const group of groups) {
-        const matchIndex = rawParts.findIndex((part, index) =>
-          !used.has(index) && group.keywords.some((keyword) => part.includes(keyword))
-        );
-        if (matchIndex >= 0) {
-          bullets.push(`${group.label}：${rawParts[matchIndex]}`);
-          used.add(matchIndex);
-        }
-      }
-
-      rawParts.forEach((part, index) => {
-        if (bullets.length >= 4 || used.has(index)) return;
-        bullets.push(part);
-      });
-
-      return bullets.slice(0, 4);
+    function foodFilterLabel(category) {
+      return {
+        all: "全部",
+        restaurant: "正餐",
+        seafood: "海鮮",
+        snack: "小吃",
+        dessert: "甜點",
+        ramen: "拉麵",
+        cafe: "咖啡"
+      }[category] || category;
     }
 
-    function metricCard(label, value) {
-      return `
-        <div class="rounded-[20px] bg-white px-4 py-4 shadow-sm ring-1 ring-slate-100">
-          <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">${escapeHtml(label)}</p>
-          <p class="mt-2 text-lg font-bold">${escapeHtml(String(value))}</p>
-        </div>
-      `;
+    function mapSearchUrl(query) {
+      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query || "")}`;
     }
 
     function money(value) {
@@ -947,18 +856,13 @@
       }).format(Number(value || 0));
     }
 
-    function signedValue(value) {
-      const number = Number(value || 0);
-      return number > 0 ? `+${number}` : `${number}`;
-    }
-
     function escapeHtml(value) {
       return String(value ?? "")
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;")
-        .replaceAll("'", "&#39;");
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
   </script>
 </body>

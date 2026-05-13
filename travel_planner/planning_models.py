@@ -163,6 +163,64 @@ class StrategyGuidance:
         }
 
 
+@dataclass(frozen=True)
+class PlanningBrief:
+    summary: str
+    planning_style: str
+    pacing: str
+    nightly_return_by: str
+    budgeting_mode: str
+    candidate_hints: Dict[str, List[str]]
+    reasoning: str
+
+    def to_payload(self) -> dict:
+        return {
+            "summary": self.summary,
+            "planningStyle": self.planning_style,
+            "pacing": self.pacing,
+            "nightlyReturnBy": self.nightly_return_by,
+            "budgetingMode": self.budgeting_mode,
+            "candidateHints": deepcopy(self.candidate_hints),
+            "reasoning": self.reasoning,
+        }
+
+
+@dataclass(frozen=True)
+class FlightSegment:
+    mode: str
+    departure_anchor: str
+    arrival_anchor: str
+    estimated_fare_range: str
+    booking_required: bool
+    notes: str
+
+    def to_payload(self) -> dict:
+        return {
+            "mode": self.mode,
+            "departureAnchor": self.departure_anchor,
+            "arrivalAnchor": self.arrival_anchor,
+            "estimatedFareRange": self.estimated_fare_range,
+            "bookingRequired": self.booking_required,
+            "notes": self.notes,
+        }
+
+
+@dataclass(frozen=True)
+class DiscussionRound:
+    role: str
+    stance: str
+    summary: str
+    decisions: List[str]
+
+    def to_payload(self) -> dict:
+        return {
+            "role": self.role,
+            "stance": self.stance,
+            "summary": self.summary,
+            "decisions": list(self.decisions),
+        }
+
+
 @dataclass
 class DayPlanCandidate:
     date_label: str
@@ -204,7 +262,7 @@ class SearchSession:
 
     def __post_init__(self) -> None:
         self.queried_at = datetime.now(timezone.utc).isoformat()
-        self.trace_schema_version = "2"
+        self.trace_schema_version = "3"
         self.run_id = uuid4().hex[:8]
         self.sources_used: List[str] = []
         self.provider_status: Dict[str, dict] = {}
@@ -213,6 +271,10 @@ class SearchSession:
         self.route_cache: Dict[Tuple[float, float, float, float, str], dict] = {}
         self.notes: Dict[str, Any] = {}
         self.strategy: Optional[StrategyGuidance] = None
+        self.brief: Optional[PlanningBrief] = None
+        self.planning_log_summary: List[str] = []
+        self.discussion_rounds: List[dict] = []
+        self.repair_applied = False
         self.finished = False
         self.trace_file = self._build_trace_file()
         self._write_trace(
@@ -243,6 +305,11 @@ class SearchSession:
             handle.write(json.dumps(event, ensure_ascii=False) + "\n")
 
     def step(self, step: str, **details: Any) -> None:
+        label = details.get("summary") or details.get("message") or step.replace("_", " ")
+        if isinstance(label, str):
+            trimmed = label.strip()
+            if trimmed and len(self.planning_log_summary) < 12:
+                self.planning_log_summary.append(trimmed)
         self._write_trace(step, details)
 
     def finish(self, status: str, **details: Any) -> None:
@@ -323,6 +390,37 @@ class SearchSession:
             },
         )
 
+    def record_brief(self, brief: PlanningBrief) -> None:
+        self.brief = brief
+        self.provider_status["planning_brief"] = {
+            "status": "ok",
+            "details": brief.to_payload(),
+        }
+        if "planning_brief" not in self.sources_used:
+            self.sources_used.append("planning_brief")
+        self.step("planning_brief_recorded", summary=brief.summary, nightlyReturnBy=brief.nightly_return_by)
+
+    def record_discussion_round(self, round_item: DiscussionRound) -> None:
+        payload = round_item.to_payload()
+        self.discussion_rounds.append(payload)
+        self.step("discussion_round_recorded", summary=round_item.summary, role=round_item.role, stance=round_item.stance)
+
+    def record_repair(self, summary: str) -> None:
+        self.repair_applied = True
+        self.step("repair_recorded", summary=summary)
+
+    def set_api_status_summary(self) -> None:
+        llm_state = "connected" if (self.strategy and self.strategy.used_llm) or self.brief else "fallback"
+        maps_state = self.provider_status.get("google_places", {}).get("status", "idle")
+        routes_state = self.provider_status.get("google_routes", {}).get("status", "idle")
+        web_state = self.provider_status.get("serpapi", {}).get("status", "idle")
+        self.notes["apiStatusSummary"] = {
+            "llm": llm_state,
+            "places": maps_state,
+            "routes": routes_state,
+            "web": web_state,
+        }
+
     def note(self, key: str, value: Any) -> None:
         self.notes[key] = deepcopy(value)
         self._write_trace("note_recorded", {"key": key, "value": value})
@@ -338,6 +436,7 @@ class SearchSession:
         )
 
     def to_meta(self) -> dict:
+        self.set_api_status_summary()
         return {
             "label": self.label,
             "queriedAt": self.queried_at,
@@ -347,6 +446,18 @@ class SearchSession:
             "llmUsed": bool(self.strategy and self.strategy.used_llm),
             "strategyPromptVersion": self.strategy.prompt_version if self.strategy else "",
             "fallbackTriggered": bool(self.strategy and self.strategy.fallback_triggered),
+            "planningLogSummary": list(self.planning_log_summary),
+            "decisionTraceId": self.run_id,
+            "discussionRounds": deepcopy(self.discussion_rounds),
+            "repairApplied": self.repair_applied,
+            "evidenceStats": {
+                provider: {
+                    "success": stats["success"],
+                    "error": stats["error"],
+                }
+                for provider, stats in self.provider_trace_stats.items()
+            },
+            "apiStatusSummary": deepcopy(self.notes.get("apiStatusSummary", {})),
             "notes": deepcopy(self.notes),
             "traceFile": self.trace_file,
             "runId": self.run_id,
